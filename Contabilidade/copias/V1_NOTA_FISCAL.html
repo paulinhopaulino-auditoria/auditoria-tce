@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <title>TCE/MT - Auditoria Fiscal APLIC v62.0</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.28/jspdf.plugin.autotable.min.js"></script>
+    <link rel="stylesheet" href="https://cdn.datatables.net/1.13.7/css/dataTables.bootstrap5.min.css">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+
+    <style>
+        :root { 
+            --bg-dark: #121212; --card-dark: #1e1e1e; --primary-accent: #3498db; 
+            --text-main: #ffffff; --danger: #ff5252; --success: #2ecc71; --border: #333333; 
+        }
+        body { font-family: 'Segoe UI', sans-serif; background: var(--bg-dark) !important; color: var(--text-main) !important; padding: 5px; font-size: 11px; margin: 0; }
+        .totals-panel { background: #252525; padding: 8px; border-radius: 8px; display: flex; justify-content: space-around; align-items: center; margin: 5px 10px; border-bottom: 3px solid var(--primary-accent); }
+        .filter-panel { background: var(--card-dark); padding: 10px; border-radius: 8px; margin: 5px 10px; border: 1px solid var(--border); }
+        .table-container { background: var(--card-dark) !important; padding: 10px; border-radius: 8px; margin: 5px 10px; border: 1px solid var(--border); }
+        .dataTables_wrapper { background-color: var(--card-dark) !important; color: var(--text-main) !important; }
+        table.dataTable { background-color: var(--card-dark) !important; color: var(--text-main) !important; border: 1px solid var(--border) !important; }
+        table.dataTable thead th { background-color: #2c2c2c !important; color: var(--primary-accent) !important; border-bottom: 2px solid var(--border) !important; }
+        table.dataTable tbody td { background-color: var(--card-dark) !important; color: var(--text-main) !important; border-bottom: 1px solid var(--border) !important; }
+        .filter-input { width: 140px; background: #121212; border: 1px solid #444; color: white; font-size: 10px; padding: 6px 10px; border-radius: 4px; }
+        .btn-action { font-size: 10px; font-weight: bold; padding: 6px 12px; border-radius: 4px; text-transform: uppercase; }
+        .error-section { background: #1a1a1a; margin: 10px; border-radius: 8px; border-left: 5px solid var(--danger); overflow: hidden; }
+        .error-header { padding: 10px; font-weight: bold; background: #222; border-bottom: 1px solid #333; display: flex; align-items: center; justify-content: space-between; }
+        .error-table { width: 100%; border-collapse: collapse; color: #fff; font-size: 10px; }
+        .error-table th { background: #111; color: var(--primary-accent); padding: 8px; position: sticky; top: 0; }
+        .error-table td { padding: 10px 8px; border-bottom: 1px solid #222; vertical-align: middle; white-space: pre-line; }
+        .cell-error { background-color: rgba(255, 82, 82, 0.2) !important; color: #ff5252 !important; font-weight: bold; }
+        .badge-circle { background-color: #ffffff; color: #ff0000; border-radius: 50%; width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; font-weight: bold; margin: 0 5px; }
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-thumb { background: #444; border-radius: 4px; }
+    </style>
+</head>
+<body class="bg-dark">
+
+    <div class="d-flex justify-content-between align-items-center px-3 mt-2">
+        <span class="fw-bold" style="color: var(--primary-accent)">TCE/MT - AUDITORIA FISCAL APLIC v62.0</span>
+        <div class="d-flex gap-2">
+            <input type="file" id="uploadFiles" accept=".xml,.pdf,.zip" multiple class="d-none" onchange="gerenciarArquivos(this)">
+            <input type="file" id="uploadFolder" webkitdirectory mozdirectory directory class="d-none" onchange="gerenciarArquivos(this)">
+            <div class="btn-group shadow-sm">
+                <button class="btn btn-primary btn-action" onclick="document.getElementById('uploadFiles').click()"><i class="bi bi-file-earmark-zip"></i> Arquivos / ZIP</button>
+                <button class="btn btn-outline-primary btn-action" onclick="document.getElementById('uploadFolder').click()"><i class="bi bi-folder2-open"></i> Selecionar Pasta</button>
+            </div>
+            <button class="btn btn-success btn-action" id="btnExpBase" style="display:none;" onclick="abrirModalExport('BASE')"><i class="bi bi-file-earmark-excel"></i> Exportar Base</button>
+        </div>
+    </div>
+
+    <div class="totals-panel shadow-sm">
+        <div class="text-center w-100 border-end border-secondary"><small class="text-info" style="font-size: 9px;">Notas Processadas</small><br><span id="countNotas" class="fs-5">0</span></div>
+        <div class="text-center w-100 border-end border-secondary"><small class="text-info" style="font-size: 9px;">Total Bruto</small><br><span id="totalBruto" class="fs-5">R$ 0,00</span></div>
+        <div class="text-center w-100"><small class="text-info" style="font-size: 9px;">Total Líquido</small><br><span id="totalLiquido" class="fs-5">R$ 0,00</span></div>
+    </div>
+
+    <div class="filter-panel">
+        <div class="custom-filter-group">
+            <input type="text" id="fEmp" class="filter-input input-search" placeholder="EMP_Numero" data-column="EMP_Numero">
+            <input type="text" id="fLiq" class="filter-input input-search" placeholder="LIQ_Numero" data-column="LIQ_Numero">
+            <input type="text" id="fNtf" class="filter-input input-search" placeholder="NTFSC_Numero" data-column="NTFSC_Numero">
+            <input type="text" id="fGeral" class="filter-input" placeholder="Pesquisa Geral..." style="width: 220px; border-color: var(--primary-accent);">
+            <button class="btn btn-primary btn-action" onclick="limparFiltros()"><i class="bi bi-eraser"></i> Limpar</button>
+        </div>
+    </div>
+
+    <div class="table-container shadow-sm">
+        <table id="tblNotas" class="table table-sm w-100">
+            <thead id="tblHead"></thead>
+            <tbody id="tblBody"></tbody>
+        </table>
+    </div>
+
+    <div class="error-section">
+        <div class="error-header">
+            <div>Inconsistências identificadas: <span class="badge-circle" id="countErros">0</span></div>
+            <button class="btn btn-success btn-action" onclick="abrirModalExport('ERRO')" id="btnExpErro" style="display:none;"><i class="bi bi-download"></i> Exportar Relatório</button>
+        </div>
+        <div class="error-body">
+            <table class="error-table" id="errorTable" style="display:none;">
+                <thead>
+                    <tr><th style="width: 80px;">Linha XML</th><th>EMP_NUMERO</th><th>LIQ_NUMERO</th><th>NTFSC_NUMERO</th><th>SÉRIE</th><th>MODELO</th><th>CHAVE NFE</th><th>SUGESTÃO</th></tr>
+                </thead>
+                <tbody id="errorList"></tbody>
+            </table>
+            <div id="successMsg" style="color: var(--success); padding: 30px; text-align: center; font-size: 13px; display: none;"></div>
+        </div>
+    </div>
+
+    <div class="modal fade" id="modalExp" tabindex="-1">
+        <div class="modal-dialog modal-lg modal-dialog-centered">
+            <div class="modal-content bg-dark border-secondary text-white">
+                <div class="modal-header border-secondary"><h6 class="modal-title text-primary">EXPORTAR DADOS</h6><button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button></div>
+                <div class="modal-body"><div id="colList" class="row row-cols-3 g-2"></div></div>
+                <div class="modal-footer border-secondary">
+                    <button class="btn btn-success btn-sm" onclick="executarExportacaoFinal('XLS')">Excel (.xlsx)</button>
+                    <button class="btn btn-danger btn-sm" onclick="executarExportacaoFinal('PDF')">PDF (.pdf)</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+<script>
+    let dbBase = [], dbErros = [], table = null, exportContext = 'BASE', listaArquivosCarregados = [], nomeTabelaOriginal = "NOTA_FISCAL";
+    const iconeErro = '<i class="bi bi-x-circle-fill text-danger"></i>';
+
+    function limparZeros(v) { return v ? v.replace(/^0+/, '') : ""; }
+    function validarChaveNFe(c) {
+        if (!c || c.length !== 44 || isNaN(c)) return false;
+        let s = 0, p = 2;
+        for (let i = 42; i >= 0; i--) { s += parseInt(c[i]) * p; p = (p === 9) ? 2 : p + 1; }
+        let r = s % 11;
+        return ((r === 0 || r === 1) ? 0 : 11 - r) === parseInt(c[43]);
+    }
+
+    async function gerenciarArquivos(input) {
+        const arquivosInput = Array.from(input.files);
+        if (!arquivosInput.length) return;
+        listaArquivosCarregados = [];
+        let xmlFile = null;
+        for (const file of arquivosInput) {
+            const ext = file.name.toLowerCase().split('.').pop();
+            if (ext === 'zip') {
+                const reader = new FileReader();
+                reader.onload = async (e) => await processarZIP(e.target.result);
+                reader.readAsArrayBuffer(file);
+                return;
+            } else if (ext === 'xml') { xmlFile = file; }
+            else if (ext === 'pdf') { listaArquivosCarregados.push(file.name); }
+        }
+        if (xmlFile) {
+            const reader = new FileReader();
+            reader.onload = e => processarXML(e.target.result, xmlFile.name);
+            reader.readAsText(xmlFile);
+        }
+    }
+
+    async function processarZIP(buffer) {
+        const zip = new JSZip();
+        try {
+            const contents = await zip.loadAsync(buffer);
+            let xmlContent = null, xmlName = "";
+            listaArquivosCarregados = [];
+            for (let [path, fileObj] of Object.entries(contents.files)) {
+                if (fileObj.dir) continue;
+                const fileName = path.split('/').pop();
+                if (fileName.toLowerCase().endsWith('.xml')) {
+                    xmlContent = await fileObj.async("string");
+                    xmlName = fileName;
+                } else if (fileName.toLowerCase().endsWith('.pdf')) {
+                    listaArquivosCarregados.push(fileName);
+                }
+            }
+            if (xmlContent) processarXML(xmlContent, xmlName);
+        } catch (err) { alert("Erro no ZIP."); }
+    }
+
+    function processarXML(xmlText, fileName) {
+        nomeTabelaOriginal = fileName.split('.')[0].toUpperCase();
+        const rows = new DOMParser().parseFromString(xmlText, "text/xml").getElementsByTagName("ROW");
+        const lines = xmlText.split('\n');
+        dbBase = []; dbErros = []; let tB = 0, tL = 0, nomesPdfsNoXml = [];
+        if(!rows.length) return;
+        const colNames = Array.from(rows[0].attributes).map(a => a.name);
+
+        for (let i = 0; i < rows.length; i++) {
+            let obj = {};
+            for (let a of rows[i].attributes) obj[a.name] = a.value;
+            obj["Linha XML"] = lines.findIndex(l => l.includes(`NTFSC_Numero="${obj.NTFSC_Numero}"`)) + 1 || (i + 1);
+            dbBase.push(obj);
+            tB += parseFloat(obj.NTFSC_ValorNota || 0); tL += parseFloat(obj.NTFSC_ValorLiquido || 0);
+            if(obj.NTFSC_NomeArqPDF) nomesPdfsNoXml.push(obj.NTFSC_NomeArqPDF);
+
+            let sug = [], liqLimpa = limparZeros(obj.LIQ_Numero);
+            let eSerie = !obj.NTFSC_Serie || obj.NTFSC_Serie.trim() === "";
+            let eModelo = !obj.NTFSC_Modelo || obj.NTFSC_Modelo.trim() === "";
+            let eChave = obj.NTFSC_Modelo === "55" && !validarChaveNFe(obj.NTFSC_NumeroNFE);
+            let ePDF = obj.NTFSC_Modelo === "2" && !listaArquivosCarregados.includes(obj.NTFSC_NomeArqPDF);
+
+            if (eModelo) sug.push(`A Nota Fiscal nº ${obj.NTFSC_Numero}, vinculada à liquidação nº ${liqLimpa}, não possui o modelo informado. Verifique o preenchimento do campo adicional do comprovante.`);
+            if (eSerie) sug.push(`A Nota Fiscal nº ${obj.NTFSC_Numero}, vinculada à liquidação nº ${liqLimpa}, não possui a série informada.`);
+            if (eChave) sug.push(`A Nota Fiscal nº ${obj.NTFSC_Numero}, vinculada à liquidação nº ${liqLimpa}, deve possuir uma chave de acesso válida com 44 caracteres.`);
+            if (ePDF) sug.push(`Verificar cadastro nota fiscal nº ${obj.NTFSC_Numero} vinculada à liquidação nº ${liqLimpa} e anexar o arquivo em formato PDF.`);
+
+            if (sug.length > 0) {
+                dbErros.push({
+                    "Linha XML": obj["Linha XML"], "EMP_NUMERO": obj.EMP_Numero, "LIQ_NUMERO": obj.LIQ_Numero, "NTFSC_NUMERO": obj.NTFSC_Numero,
+                    "SÉRIE": obj.NTFSC_Serie || "", "MODELO": obj.NTFSC_Modelo || "", "CHAVE NFE": obj.NTFSC_NumeroNFE || "", 
+                    "SUGESTÃO": sug.join('\n'), 
+                    "_eSerie": eSerie, "_eModelo": eModelo, "_eChave": eChave || (obj.NTFSC_Modelo === "2" && ePDF),
+                    "_status": (obj.NTFSC_Modelo === "55") ? validarChaveNFe(obj.NTFSC_NumeroNFE) : (obj.NTFSC_Modelo === "2" ? !ePDF : null)
+                });
+            }
+        }
+        listaArquivosCarregados.forEach(pdf => {
+            if (!nomesPdfsNoXml.includes(pdf)) {
+                dbErros.push({ "Linha XML": "-", "EMP_NUMERO": "-", "LIQ_NUMERO": "-", "NTFSC_NUMERO": "-", "SÉRIE": "-", "MODELO": "-", "CHAVE NFE": pdf, "SUGESTÃO": `O arquivo PDF ${pdf} não possui origem.`, "_eChave": true, "_status": false });
+            }
+        });
+        atualizarUI(["Linha XML", ...colNames], tB, tL);
+    }
+
+    function atualizarUI(cols, tb, tl) {
+        if (table) table.destroy();
+        document.getElementById('btnExpBase').style.display = 'block';
+        document.getElementById('countNotas').innerText = dbBase.length;
+        document.getElementById('totalBruto').innerText = tb.toLocaleString('pt-br',{style:'currency',currency:'BRL'});
+        document.getElementById('totalLiquido').innerText = tl.toLocaleString('pt-br',{style:'currency',currency:'BRL'});
+        document.getElementById('countErros').innerText = dbErros.length;
+        document.getElementById('tblHead').innerHTML = `<tr>${cols.map(c => `<th>${c}</th>`).join('')}</tr>`;
+        document.getElementById('tblBody').innerHTML = dbBase.map(r => `<tr>${cols.map(c => {
+            if((c === 'NTFSC_Serie' || c === 'NTFSC_Modelo') && !r[c]) return `<td>${iconeErro}</td>`;
+            if(c === 'NTFSC_NumeroNFE' && r[c] && r.NTFSC_Modelo === "55") return `<td><i class="bi ${validarChaveNFe(r[c]) ? 'bi-check-circle-fill text-success' : 'bi-x-circle-fill text-danger'}"></i> ${r[c]}</td>`;
+            return `<td>${r[c] || ''}</td>`;
+        }).join('')}</tr>`).join('');
+        table = $('#tblNotas').DataTable({ scrollX: true, scrollY: "400px", paging: false, dom: 'rt' });
+        $('.input-search').on('keyup', function() { const idx = cols.indexOf($(this).data('column')); if(idx !== -1) table.column(idx).search(this.value).draw(); });
+        $('#fGeral').on('keyup', function() { table.search(this.value).draw(); });
+        const bE = document.getElementById('btnExpErro'), eT = document.getElementById('errorTable'), sM = document.getElementById('successMsg');
+        if (dbErros.length > 0) {
+            eT.style.display = 'table'; bE.style.display = 'block'; sM.style.display = 'none';
+            document.getElementById('errorList').innerHTML = dbErros.map(e => `
+                <tr><td class="text-info fw-bold">${e["Linha XML"]}</td><td>${e.EMP_NUMERO}</td><td>${e.LIQ_NUMERO}</td><td>${e.NTFSC_NUMERO}</td>
+                <td class="${e._eSerie ? 'cell-error' : ''}">${e._eSerie ? iconeErro : e.SÉRIE}</td>
+                <td class="${e._eModelo ? 'cell-error' : ''}">${e._eModelo ? iconeErro : e.MODELO}</td>
+                <td class="${e._eChave ? 'cell-error' : ''}">${e._status === null ? '' : `<i class="bi ${e._status ? 'bi-check-circle-fill text-success' : 'bi-x-circle-fill text-danger'}"></i> `} ${e["CHAVE NFE"]}</td>
+                <td>${e.SUGESTÃO}</td></tr>`).join('');
+        }
+    }
+
+    function limparFiltros() { $('.filter-input').val(''); table.search('').columns().search('').draw(); }
+    function abrirModalExport(ctx) {
+        exportContext = ctx;
+        const ref = ctx === 'BASE' ? dbBase[0] : dbErros[0];
+        const cols = Object.keys(ref).filter(k => !k.startsWith('_'));
+        document.getElementById('colList').innerHTML = cols.map(c => `
+            <div class="col"><div class="form-check"><input class="form-check-input chk-exp" type="checkbox" value="${c}" id="chk_${c}" checked><label class="form-check-label small" for="chk_${c}">${c}</label></div></div>
+        `).join('');
+        new bootstrap.Modal('#modalExp').show();
+    }
+
+    function executarExportacaoFinal(tipo) {
+        const sel = Array.from(document.querySelectorAll('.chk-exp:checked')).map(el => el.value);
+        const dataOrigem = exportContext === 'BASE' ? dbBase : dbErros;
+        const prefixo = exportContext === 'BASE' ? "Auditoria base - " : "Inconsistências - ";
+        const nomeFinal = prefixo + nomeTabelaOriginal;
+        
+        const dadosFinal = dataOrigem.map(r => { 
+            let n = {}; 
+            sel.forEach(c => {
+                let val = r[c];
+                if ((c === 'SÉRIE' || c === 'MODELO' || c === 'NTFSC_Serie' || c === 'NTFSC_Modelo') && (!val || val.toString().trim() === "")) {
+                    n[c] = "?????";
+                } else {
+                    n[c] = val || "";
+                }
+            }); 
+            return n; 
+        });
+
+        if (tipo === 'XLS') {
+            const ws = XLSX.utils.json_to_sheet(dadosFinal);
+            const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Auditoria");
+            XLSX.writeFile(wb, `${nomeFinal}.xlsx`);
+        } else {
+            const { jsPDF } = window.jspdf; const doc = new jsPDF('l', 'mm', 'a3');
+            doc.setFontSize(12); doc.text(nomeFinal, 15, 12);
+            doc.autoTable({ head: [sel], body: dadosFinal.map(obj => sel.map(c => obj[c])), startY: 18, styles: { fontSize: 10 } });
+            doc.save(`${nomeFinal}.pdf`);
+        }
+    }
+
+    // ==========================================
+    // ESCUTADOR PARA O DASHBOARD GLOBAL
+    // ==========================================
+    window.addEventListener('message', function(event) {
+        if (event.data.type === 'APLIC_DATA_LOAD') {
+            const { xmls, pdfs } = event.data;
+            
+            // Atualiza a lista global de PDFs para conferência
+            listaArquivosCarregados = pdfs.map(p => p.name);
+
+            // Tenta localizar um XML que contenha dados de Nota Fiscal
+            // ou simplesmente pega o primeiro da lista se houver apenas um
+            if (xmls.length > 0) {
+                const arquivoXml = xmls.find(x => x.content.includes('NTFSC_') || x.name.includes('NOTA_FISCAL')) || xmls[0];
+                processarXML(arquivoXml.content, arquivoXml.name);
+            }
+        }
+    });
+</script>
+
+<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+<script src="https://cdn.datatables.net/1.13.7/js/jquery.dataTables.min.js"></script>
+<script src="https://cdn.datatables.net/1.13.7/js/dataTables.bootstrap5.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>

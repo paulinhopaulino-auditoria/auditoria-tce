@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <title>TCE/MT - Auditoria Unificada v16.1</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.28/jspdf.plugin.autotable.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    
+    <style>
+        :root { --bg-dark: #121212; --card-dark: #1e1e1e; --primary-accent: #3498db; --text-main: #ffffff; --danger: #ff5252; --success: #2ecc71; --border: #333333; }
+        body { font-family: 'Segoe UI', sans-serif; background: var(--bg-dark); color: var(--text-main); padding: 10px; font-size: 11px; margin: 0; }
+        
+        .totals-panel { background: #252525; padding: 12px; border-radius: 8px; display: flex; justify-content: space-around; align-items: center; margin: 10px; font-size: 13px; border-bottom: 4px solid var(--primary-accent); font-weight: bold; gap: 20px; }
+        .total-item { white-space: nowrap; }
+        
+        .saldo-positivo { color: var(--success); }
+        .saldo-negativo { color: var(--danger); }
+        
+        .filter-panel { background: var(--card-dark); padding: 10px; border-radius: 8px; display: flex; flex-wrap: wrap; gap: 10px; margin: 10px; align-items: flex-end; border: 1px solid var(--border); }
+        .filter-group { display: flex; flex-direction: column; }
+        .filter-group label { font-size: 10px; font-weight: bold; color: #ffffff; margin-bottom: 2px; }
+        .filter-group input { background: #2c2c2c; border: 1px solid var(--border); color: white; padding: 4px 6px; border-radius: 3px; height: 24px; font-size: 11px; }
+        
+        .btn-action { height: 26px; padding: 0 10px; cursor: pointer; border-radius: 4px; font-weight: bold; border: none; font-size: 9px; margin-left: 5px; }
+        .btn-pdf { background: #e74c3c; color: white; }
+        .btn-excel { background: #27ae60; color: white; }
+        .btn-clear { background: #7f8c8d; color: white; }
+        .btn-swap { background: #6c5ce7; color: white; }
+
+        #export-modal { display: none; position: fixed; z-index: 3000; left: 0; top: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.8); justify-content: center; align-items: center; }
+        .modal-content { background: var(--card-dark); padding: 20px; border-radius: 10px; border: 1px solid var(--primary-accent); width: 400px; }
+        .column-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 15px 0; }
+        .column-item { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+
+        .viewport { height: 35vh; overflow: auto; margin: 10px; border: 1px solid var(--border); background: var(--card-dark); position: relative; }
+        .spacer { position: absolute; top: 0; left: 0; right: 0; z-index: -1; }
+        .row-wrapper { display: flex; width: 100%; min-width: 2750px; box-sizing: border-box; border-bottom: 1px solid var(--border); }
+        .row-wrapper:hover { background: rgba(52, 152, 219, 0.1); }
+        .cell { padding: 4px 10px; white-space: nowrap; display: flex; align-items: center; height: 26px; box-sizing: border-box; border-right: 1px solid rgba(255,255,255,0.05); flex-shrink: 0; }
+        
+        .w-linha { width: 70px; justify-content: center; font-weight: bold; color: #ffcc00; }
+        .w-tipo { width: 100px; justify-content: center; }
+        .w-cod { width: 120px; }
+        .w-data { width: 90px; }
+        .w-lanc { width: 90px; }
+        .w-seq { width: 70px; }
+        .w-cc { width: 450px; }
+        .w-val { width: 150px; text-align: right; justify-content: flex-end; } /* Aumentado para o R$ */
+        .w-hist { flex: 1; min-width: 400px; }
+        
+        .header-row { position: sticky; top: 0; background: #111; z-index: 30; color: var(--primary-accent); border-bottom: 2px solid var(--border); font-weight: bold; text-transform: uppercase; }
+        .sortable { cursor: pointer; user-select: none; }
+        .sortable:hover { background: #222; }
+        .sum-col { color: var(--success); font-size: 9px; display: block; margin-top: 2px; }
+
+        .invalid-cc { background-color: #611a1a !important; color: #ff8a8a !important; font-weight: bold; }
+
+        .error-section { margin: 20px 10px; background: var(--card-dark); border-radius: 8px; border: 2px solid var(--danger); overflow: hidden; }
+        .error-header { background: #2a0a0a; color: white; padding: 12px 15px; font-weight: bold; display: flex; align-items: center; gap: 8px; font-size: 13px; }
+        .circle-badge { background: white; color: #c62828; width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; font-size: 12px; font-weight: 900; }
+        .error-table-wrapper { overflow: auto; max-height: 35vh; background: #151515; }
+
+        #loading-overlay { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.9); z-index: 2000; justify-content: center; align-items: center; flex-direction: column; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        
+        .tag-tipo { font-weight: bold; padding: 2px 5px; border-radius: 4px; font-size: 10px; }
+        .ci { background: #f1c40f; color: #000; }
+        .cm { background: #3498db; color: #fff; }
+        .ce { background: #e74c3c; color: #fff; }
+    </style>
+</head>
+<body>
+
+    <div id="loading-overlay">
+        <div style="border: 4px solid #f3f3f3; border-top: 4px solid var(--primary-accent); border-radius: 50%; width: 50px; height: 50px; animation: spin 1s linear infinite;"></div>
+        <p id="loading-text" style="margin-top: 15px; font-weight: bold; color: white;">PROCESSANDO...</p>
+    </div>
+
+    <div id="export-modal">
+        <div class="modal-content">
+            <h3 style="margin-top:0; color: var(--primary-accent)">Configurar Exportação</h3>
+            <p>Selecione as colunas desejadas:</p>
+            <div class="column-grid" id="column-selector">
+                <label class="column-item"><input type="checkbox" value="linha" checked> Linha</label>
+                <label class="column-item"><input type="checkbox" value="tipo" checked> Tipo</label>
+                <label class="column-item"><input type="checkbox" value="cod" checked> Conta</label>
+                <label class="column-item"><input type="checkbox" value="data" checked> Data</label>
+                <label class="column-item"><input type="checkbox" value="lanc" checked> Lançamento</label>
+                <label class="column-item"><input type="checkbox" value="seq" checked> Seq.</label>
+                <label class="column-item"><input type="checkbox" value="cc" checked> C. Corrente</label>
+                <label class="column-item"><input type="checkbox" value="deb" checked> Débito</label>
+                <label class="column-item"><input type="checkbox" value="cre" checked> Crédito</label>
+                <label class="column-item"><input type="checkbox" value="hist" checked> Histórico</label>
+            </div>
+            <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px;">
+                <button class="btn-action btn-clear" onclick="fecharModalExport()">CANCELAR</button>
+                <button id="btn-confirm-export" class="btn-action">GERAR ARQUIVO</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="upload-card" style="text-align: center; padding: 60px;">
+        <h2 style="color: var(--primary-accent);">Auditoria TCE/MT <small style="font-size: 10px; color: #aaa;">v16.1</small></h2>
+        <div class="upload-area" onclick="document.getElementById('fInput').click()" style="border: 2px dashed #444; padding: 40px; border-radius: 10px; cursor: pointer;">
+            📂 CARREGAR XMLs (Unificação 00 a 13)
+        </div>
+        <input type="file" id="fInput" accept=".xml" multiple hidden>
+    </div>
+
+    <div id="ui-container" style="display: none;">
+        <div class="totals-panel">
+            <div id="fileNameDisplay" style="max-width: 250px; overflow: hidden; text-overflow: ellipsis;">---</div>
+            <div class="total-item" id="regCount">REGISTROS: 0</div>
+            <div class="total-item" id="totalDeb">DÉBITO: R$ 0,00</div>
+            <div class="total-item" id="totalCre">CRÉDITO: R$ 0,00</div>
+            <div class="total-item" id="totalSalWrapper">SALDO: <span id="totalSal">R$ 0,00</span></div>
+            <button class="btn-action btn-swap" onclick="document.getElementById('fInput').click()">🔄 NOVOS ARQUIVOS</button>
+        </div>
+
+        <div class="filter-panel">
+            <div class="filter-group"><label>Data Início</label><input type="text" id="fDataIni" placeholder="DD/MM/AAAA" style="width:110px" oninput="aplicarFiltros()"></div>
+            <div class="filter-group"><label>Data Fim</label><input type="text" id="fDataFim" placeholder="DD/MM/AAAA" style="width:110px" oninput="aplicarFiltros()"></div>
+            <div class="filter-group"><label>Contas</label><input type="text" id="fCod" style="width:110px" oninput="aplicarFiltros()"></div>
+            <div class="filter-group"><label>Lanç.</label><input type="text" id="fLanc" style="width:60px" oninput="aplicarFiltros()"></div>
+            <div class="filter-group"><label>Histórico</label><input type="text" id="fHist" style="width:130px" oninput="aplicarFiltros()"></div>
+            <div class="filter-group"><label>Valor Mín.</label><input type="number" id="vMin" style="width:85px" oninput="aplicarFiltros()"></div>
+            <div class="filter-group"><label>Valor Máx.</label><input type="number" id="vMax" style="width:85px" oninput="aplicarFiltros()"></div>
+            <button class="btn-action btn-clear" onclick="limparFiltros()">🗑️ LIMPAR</button>
+            <button class="btn-action btn-excel" onclick="prepararExportacao('excel')">📊 EXCEL</button>
+            <button class="btn-action btn-pdf" onclick="prepararExportacao('pdf')">📄 PDF</button>
+        </div>
+
+        <div class="viewport" id="viewport" onscroll="renderVirtualTable()">
+            <div class="header-row row-wrapper">
+                <div class="cell w-linha sortable" onclick="ordenarPor('linha')">Linha ⇅</div>
+                <div class="cell w-tipo">Tipo</div>
+                <div class="cell w-cod sortable" onclick="ordenarPor('cod')">Conta ⇅</div>
+                <div class="cell w-data sortable" onclick="ordenarPor('dataNum')">Data ⇅</div>
+                <div class="cell w-lanc sortable" onclick="ordenarPor('lanc')">Lanç. ⇅</div>
+                <div class="cell w-seq">Seq.</div>
+                <div class="cell w-cc">C. Corrente</div>
+                <div class="cell w-val sortable" onclick="ordenarPor('deb')">DÉBITO ⇅<br><span id="colSumDeb" class="sum-col">R$ 0,00</span></div>
+                <div class="cell w-val sortable" onclick="ordenarPor('cre')">CRÉDITO ⇅<br><span id="colSumCre" class="sum-col">R$ 0,00</span></div>
+                <div class="cell w-hist">Histórico</div>
+            </div>
+            <div id="spacer" class="spacer"></div>
+            <div id="tbody_main"></div>
+        </div>
+
+        <div id="errorPanel" class="error-section" style="display: none;">
+            <div class="error-header">Inconsistências em Contas Correntes: <span class="circle-badge" id="errorCountBadge">0</span></div>
+            <div class="error-table-wrapper"><div id="errorTbody"></div></div>
+        </div>
+    </div>
+
+<script>
+    let allRowsData = [], filteredRows = [], errorRows = [], sortConfig = { key: '', dir: 'asc' };
+    let fileNameRef = ""; 
+    const ROW_HEIGHT = 26;
+    const VISIBLE_COUNT = 30;
+
+    // Formatação financeira padrão para o sistema
+    const formatFinanceiro = (v) => "R$ " + v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+    function dataParaNumero(str) {
+        if(!str || str.length < 10) return 0;
+        const parts = str.split(/[/-]/);
+        let d, m, a;
+        if(parts[0].length === 4) { [a, m, d] = parts; } else { [d, m, a] = parts; }
+        return (parseInt(a) * 10000) + (parseInt(m) * 100) + parseInt(d);
+    }
+
+    function isContaInvalida(cc, cod) {
+        if (!cc) return false;
+        const c = String(cod);
+        if (c.startsWith("8955")) return cc.split('|').length !== 3;
+        const bancarias = ["1111119", "1111130", "1111150", "1111102", "1111106", "11411"];
+        if (bancarias.some(b => c.startsWith(b))) return cc.split('|').length !== 9;
+        if (c.startsWith("3511") || c.startsWith("4511")) return cc.split('|').length !== 4;
+        if (c.startsWith("8211")) return cc.split('|').length !== 3;
+        if ((c.startsWith("5") || c.startsWith("6")) && !cc.includes('|')) return cc.split('.').length < 14;
+        return false;
+    }
+
+    document.getElementById('fInput').addEventListener('change', async function(e) {
+        const files = Array.from(e.target.files);
+        if (files.length === 0) return;
+        files.sort((a, b) => a.name.localeCompare(b.name, undefined, {numeric: true}));
+        fileNameRef = files[0].name.replace(/\.[^/.]+$/, "");
+        if(files.length > 1) fileNameRef += "_Unificado";
+
+        document.getElementById('loading-overlay').style.display = 'flex';
+        allRowsData = [];
+        try {
+            for (let i = 0; i < files.length; i++) {
+                const content = await files[i].text();
+                parseXML(content, files[i].name);
+            }
+            document.getElementById('fileNameDisplay').textContent = files.length > 1 ? `${files.length} arquivos` : files[0].name;
+            aplicarFiltros();
+            document.getElementById('ui-container').style.display = 'block';
+            document.getElementById('upload-card').style.display = 'none';
+        } catch (err) { alert("Erro: " + err.message); }
+        finally { document.getElementById('loading-overlay').style.display = 'none'; }
+    });
+
+    function parseXML(rawContent, fileName) {
+        const xml = new DOMParser().parseFromString(rawContent, "text/xml");
+        const rows = xml.querySelectorAll('ROW');
+        const startLine = allRowsData.length;
+        const numPrefix = fileName.substring(0, 2);
+        let tag = (numPrefix === "00") ? "C.I" : (numPrefix === "13" ? "C.E" : `C.M - ${numPrefix}`);
+        let classe = (numPrefix === "00") ? "ci" : (numPrefix === "13" ? "ce" : "cm");
+
+        const novosDados = Array.from(rows).map((r, i) => ({
+            linha: startLine + i + 1, tipo: tag, tipoClasse: classe,
+            cod: r.getAttribute("ECTCE_CODIGO") || r.getAttribute("ECTCE_Codigo") || "",
+            data: r.getAttribute("MCC_DATA") || r.getAttribute("MCC_Data") || "",
+            dataNum: dataParaNumero(r.getAttribute("MCC_DATA") || r.getAttribute("MCC_Data") || ""),
+            lanc: r.getAttribute("LCDTCE_NUMLANCAMENTO") || r.getAttribute("LCDTCE_NumLancamento") || "",
+            seq: r.getAttribute("LCDTCE_NUMSEQUENCIAL") || r.getAttribute("LCDTCE_NumSequencial") || "",
+            cc: r.getAttribute("LCDTCE_CONTACORRENTE") || r.getAttribute("LCDTCE_ContaCorrente") || "", 
+            deb: parseFloat(r.getAttribute("LCDTCE_VALORDEBITO") || r.getAttribute("LCDTCE_ValorDebito")) || 0,
+            cre: parseFloat(r.getAttribute("LCDTCE_VALORCREDITO") || r.getAttribute("LCDTCE_ValorCredito")) || 0,
+            hist: r.getAttribute("LCDTCE_HISTORICO") || r.getAttribute("LCDTCE_Historico") || ""
+        }));
+        allRowsData = allRowsData.concat(novosDados);
+    }
+
+    function aplicarFiltros() {
+        const nIni = dataParaNumero(document.getElementById('fDataIni').value);
+        const nFim = dataParaNumero(document.getElementById('fDataFim').value);
+        const f = {
+            cod: document.getElementById('fCod').value.toLowerCase(),
+            l: document.getElementById('fLanc').value.toLowerCase(),
+            h: document.getElementById('fHist').value.toLowerCase(),
+            min: parseFloat(document.getElementById('vMin').value) || -Infinity,
+            max: parseFloat(document.getElementById('vMax').value) || Infinity
+        };
+
+        let sD = 0, sC = 0; errorRows = [];
+        filteredRows = allRowsData.filter(r => {
+            let match = true;
+            if (nIni > 0 && r.dataNum < nIni) match = false;
+            if (nFim > 0 && r.dataNum > nFim) match = false;
+            match = match && r.cod.toLowerCase().includes(f.cod) && r.lanc.toLowerCase().includes(f.l) &&
+                    r.hist.toLowerCase().includes(f.h) && ((r.deb >= f.min && r.deb <= f.max) || (r.cre >= f.min && r.cre <= f.max));
+            if(match) {
+                sD += r.deb; sC += r.cre;
+                if(isContaInvalida(r.cc, r.cod)) errorRows.push(r);
+            }
+            return match;
+        });
+
+        document.getElementById('regCount').textContent = `REGISTROS: ${filteredRows.length}`;
+        document.getElementById('totalDeb').textContent = `DÉBITO: ${formatFinanceiro(sD)}`;
+        document.getElementById('totalCre').textContent = `CRÉDITO: ${formatFinanceiro(sC)}`;
+        const elSal = document.getElementById('totalSal');
+        elSal.textContent = formatFinanceiro(sD - sC);
+        elSal.className = (sD - sC) >= 0 ? 'saldo-positivo' : 'saldo-negativo';
+        document.getElementById('colSumDeb').textContent = formatFinanceiro(sD);
+        document.getElementById('colSumCre').textContent = formatFinanceiro(sC);
+        document.getElementById('errorCountBadge').textContent = errorRows.length;
+        document.getElementById('errorPanel').style.display = errorRows.length > 0 ? 'block' : 'none';
+        
+        renderErrorTable();
+        document.getElementById('spacer').style.height = (filteredRows.length * ROW_HEIGHT) + "px";
+        renderVirtualTable();
+    }
+
+    function renderVirtualTable() {
+        const vp = document.getElementById('viewport');
+        const start = Math.floor(vp.scrollTop / ROW_HEIGHT);
+        const end = Math.min(start + VISIBLE_COUNT, filteredRows.length);
+        let h = "";
+        for (let i = start; i < end; i++) {
+            const r = filteredRows[i];
+            h += `<div class="row-wrapper" style="position:absolute; top:${(i * ROW_HEIGHT) + 36}px;">
+                <div class="cell w-linha">${r.linha}</div>
+                <div class="cell w-tipo"><span class="tag-tipo ${r.tipoClasse}">${r.tipo}</span></div>
+                <div class="cell w-cod">${r.cod}</div>
+                <div class="cell w-data">${r.data}</div>
+                <div class="cell w-lanc">${r.lanc}</div>
+                <div class="cell w-seq">${r.seq}</div>
+                <div class="cell w-cc ${isContaInvalida(r.cc, r.cod) ? 'invalid-cc' : ''}">${r.cc}</div>
+                <div class="cell w-val">${formatFinanceiro(r.deb)}</div>
+                <div class="cell w-val">${formatFinanceiro(r.cre)}</div>
+                <div class="cell w-hist">${r.hist}</div>
+            </div>`;
+        }
+        document.getElementById('tbody_main').innerHTML = h;
+    }
+
+    function renderErrorTable() {
+        let h = `<div class="header-row row-wrapper" style="position: sticky; top: 0; z-index: 10;">
+                    <div class="cell w-linha">Linha</div><div class="cell w-tipo">Tipo</div><div class="cell w-cod">Conta</div><div class="cell w-cc">C. Corrente</div>
+                </div>`;
+        errorRows.forEach(r => {
+            h += `<div class="row-wrapper" style="border-bottom: 1px solid #444; height: auto;">
+                <div class="cell w-linha">${r.linha}</div><div class="cell w-tipo">${r.tipo}</div><div class="cell w-cod">${r.cod}</div><div class="cell w-cc invalid-cc">${r.cc}</div>
+            </div>`;
+        });
+        document.getElementById('errorTbody').innerHTML = h;
+    }
+
+    function ordenarPor(key) {
+        if (sortConfig.key === key) sortConfig.dir = sortConfig.dir === 'asc' ? 'desc' : 'asc';
+        else { sortConfig.key = key; sortConfig.dir = 'asc'; }
+        filteredRows.sort((a, b) => {
+            const valA = a[key], valB = b[key];
+            if (valA < valB) return sortConfig.dir === 'asc' ? -1 : 1;
+            if (valA > valB) return sortConfig.dir === 'asc' ? 1 : -1;
+            return 0;
+        });
+        renderVirtualTable();
+    }
+
+    function limparFiltros() {
+        document.querySelectorAll('.filter-panel input').forEach(i => i.value = '');
+        aplicarFiltros();
+    }
+
+    function prepararExportacao(formato) {
+        const btn = document.getElementById('btn-confirm-export');
+        btn.className = formato === 'excel' ? 'btn-action btn-excel' : 'btn-action btn-pdf';
+        btn.onclick = (formato === 'excel') ? executarExportExcel : executarExportPDF;
+        document.getElementById('export-modal').style.display = 'flex';
+    }
+
+    function fecharModalExport() { document.getElementById('export-modal').style.display = 'none'; }
+
+    function getSelectedColumns() {
+        const selected = [];
+        document.querySelectorAll('#column-selector input:checked').forEach(cb => {
+            selected.push({ id: cb.value, label: cb.parentElement.textContent.trim() });
+        });
+        return selected;
+    }
+
+    function executarExportExcel() {
+        const colunas = getSelectedColumns();
+        if(colunas.length === 0) return alert("Selecione colunas.");
+        const dadosExport = filteredRows.map(r => {
+            const rowObj = {};
+            colunas.forEach(c => {
+                if(c.id === 'deb' || c.id === 'cre') rowObj[c.label] = formatFinanceiro(r[c.id]);
+                else rowObj[c.label] = r[c.id];
+            });
+            return rowObj;
+        });
+        const ws = XLSX.utils.json_to_sheet(dadosExport);
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, "Auditoria");
+        XLSX.writeFile(wb, `Auditoria_TCE_MT_${fileNameRef}.xlsx`);
+        fecharModalExport();
+    }
+
+    function executarExportPDF() {
+        const colunas = getSelectedColumns();
+        if(colunas.length === 0) return alert("Selecione colunas.");
+        const { jsPDF } = window.jspdf;
+        const doc = new jsPDF('l', 'mm', 'a4');
+        const headers = colunas.map(c => c.label);
+        const body = filteredRows.map(r => colunas.map(c => {
+            if(c.id === 'deb' || c.id === 'cre') return formatFinanceiro(r[c.id]);
+            return r[c.id];
+        }));
+        doc.setFontSize(10);
+        doc.text(`Auditoria_TCE_MT_${fileNameRef}`, 14, 10);
+        doc.autoTable({
+            head: [headers], body: body, startY: 15,
+            styles: { fontSize: 7, cellPadding: 1 },
+            headStyles: { fillColor: [52, 152, 219] }
+        });
+        doc.save(`Auditoria_TCE_MT_${fileNameRef}.pdf`);
+        fecharModalExport();
+    }
+</script>
+</body>
+</html>

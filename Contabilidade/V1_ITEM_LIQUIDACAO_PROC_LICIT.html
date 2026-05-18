@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <title>TCE/MT - Auditoria Item Liquidação v73.0</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.28/jspdf.plugin.autotable.min.js"></script>
+    <link rel="stylesheet" href="https://cdn.datatables.net/1.13.7/css/dataTables.bootstrap5.min.css">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+
+    <style>
+        :root { 
+            --bg-dark: #0f0f0f; --card-dark: #1a1a1a; --primary-accent: #3498db; 
+            --text-main: #e0e0e0; --danger: #ff5252; --success: #2ecc71; --border: #333333; --warning: #ffcc00;
+        }
+        
+        /* Ocupar 100% da altura e largura sem margens */
+        html, body { height: 100%; margin: 0; padding: 0; overflow: hidden; }
+        body { font-family: 'Segoe UI', sans-serif; background: var(--bg-dark) !important; color: var(--text-main) !important; font-size: 11px; display: flex; flex-direction: column; }
+        
+        header { flex: 0 0 auto; padding: 5px 10px; border-bottom: 1px solid #333; background: #000; }
+        
+        /* Área Principal (Amarela na sua imagem) */
+        .main-content { flex: 1; display: flex; flex-direction: column; padding: 0; width: 100%; overflow: hidden; }
+        .table-wrapper { flex: 1; overflow: auto; background: var(--card-dark); border: none; width: 100%; }
+        
+        .totals-panel { background: #151515; padding: 8px; display: flex; justify-content: space-around; border-bottom: 2px solid var(--primary-accent); font-size: 12px; }
+        .filter-panel { background: var(--card-dark); padding: 8px 10px; border-bottom: 1px solid var(--border); display: flex; gap: 10px; align-items: center; }
+
+        /* Tabela Principal Full-Width */
+        table.dataTable { font-size: 11px !important; margin: 0 !important; width: 100% !important; border-collapse: collapse !important; }
+        table.dataTable thead th { position: sticky; top: 0; z-index: 10; background-color: #252525 !important; color: var(--primary-accent) !important; border-bottom: 2px solid var(--border) !important; padding: 12px 10px !important; text-align: center !important; }
+        table.dataTable tbody td { text-align: center !important; vertical-align: middle !important; border-bottom: 1px solid #333 !important; white-space: nowrap; padding: 8px !important; }
+
+        /* Estilo Relatório de Inconsistências (image_664d06.png) */
+        .modal-header-custom { background-color: #212529; border-bottom: 3px solid var(--danger); color: white; }
+        .group-separator { border-bottom: 2px solid #666 !important; }
+        .cell-empty { color: transparent !important; }
+        .col-sugestao { text-align: left !important; color: #ffa726; font-weight: bold; white-space: pre-wrap; padding: 12px !important; line-height: 1.5; border-left: 1px solid #444 !important; background-color: rgba(255, 167, 38, 0.03); }
+        .error-line-num { color: var(--warning) !important; font-weight: bold; }
+
+        .filter-input { width: 150px; background: #000; border: 1px solid #444; color: white; font-size: 12px; padding: 6px 10px; border-radius: 4px; }
+        .btn-action { font-size: 11px; font-weight: bold; padding: 7px 15px; text-transform: uppercase; }
+        .badge-circle { background-color: #fff; color: #d32f2f; border-radius: 50%; width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; font-weight: bold; }
+        
+        ::-webkit-scrollbar { width: 10px; height: 10px; }
+        ::-webkit-scrollbar-thumb { background: #333; border-radius: 5px; }
+        ::-webkit-scrollbar-thumb:hover { background: #444; }
+    </style>
+</head>
+<body>
+
+    <header>
+        <div class="d-flex justify-content-between align-items-center">
+            <span class="fw-bold" style="color: var(--primary-accent); font-size: 13px;">TCE/MT - AUDITORIA ITEM LIQUIDAÇÃO v73.0</span>
+            <div class="d-flex gap-2">
+                <input type="file" id="uploadFiles" accept=".xml,.zip" multiple class="d-none" onchange="gerenciarArquivos(this)">
+                <button class="btn btn-primary btn-action" onclick="document.getElementById('uploadFiles').click()"><i class="bi bi-cloud-upload"></i> Importar XML</button>
+                <button class="btn btn-danger btn-action" id="btnShowErrors" style="display:none;" onclick="abrirPopUpErros()">
+                    <i class="bi bi-exclamation-octagon"></i> Inconsistências <span class="badge-circle ms-1" id="countErrosBadge">0</span>
+                </button>
+                <button class="btn btn-primary btn-action" id="btnExpBase" style="display:none;" onclick="abrirModalExport('BASE')"><i class="bi bi-file-earmark-pdf"></i> Exportar Dados</button>
+            </div>
+        </div>
+
+        <div class="totals-panel">
+            <div><small class="text-info">Arquivo:</small> <span id="xmlNameDisp">Nenhum carregado</span></div>
+            <div><small class="text-info">Registros:</small> <span id="countReg">0</span></div>
+            <div><small class="text-info">Valor Total:</small> <span id="totalValor">R$ 0,00</span></div>
+        </div>
+
+        <div class="filter-panel">
+            <input type="text" id="fEmp" class="filter-input" placeholder="Filtrar Empenho...">
+            <input type="text" id="fLiq" class="filter-input" placeholder="Filtrar Liquidação...">
+            <input type="text" id="fGeral" class="filter-input" placeholder="Busca Geral..." style="width: 350px; border-color: var(--primary-accent);">
+            <button class="btn btn-secondary btn-action" onclick="limparFiltros()">Limpar Filtros</button>
+        </div>
+    </header>
+
+    <main class="main-content">
+        <div class="table-wrapper">
+            <table id="tblItens" class="table table-sm table-dark table-hover w-100">
+                <thead id="tblHead"></thead>
+                <tbody id="tblBody"></tbody>
+            </table>
+        </div>
+    </main>
+
+    <div class="modal fade" id="popUpErros" tabindex="-1">
+        <div class="modal-dialog modal-xl modal-dialog-centered">
+            <div class="modal-content shadow-lg border-0">
+                <div class="modal-header modal-header-custom text-white py-2">
+                    <h5 class="modal-title fs-6"><i class="bi bi-shield-fill-exclamation text-danger"></i> RELATÓRIO DE INCONSISTÊNCIAS - APLIC</h5>
+                    <div class="ms-auto d-flex align-items-center">
+                        <button class="btn btn-primary btn-action me-3" onclick="abrirModalExport('ERRO')">Exportar PDF/XLS</button>
+                        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                    </div>
+                </div>
+                <div class="modal-body p-0" style="max-height: 80vh; overflow-y: auto;">
+                    <table class="table table-sm table-dark mb-0" id="errorTable">
+                        <thead class="bg-dark sticky-top">
+                            <tr style="border-bottom: 2px solid #444;">
+                                <th width="70">Linha</th>
+                                <th width="80">Órgão</th>
+                                <th width="80">Unid.</th>
+                                <th width="130">Empenho</th>
+                                <th width="130">Liquidação</th>
+                                <th>Sugestão de Correção</th>
+                            </tr>
+                        </thead>
+                        <tbody id="errorList"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal fade" id="modalExp" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content bg-dark border-secondary text-white">
+                <div class="modal-header border-secondary py-2"><h6>Exportar Selecionados</h6><button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button></div>
+                <div class="modal-body"><div id="colList" class="row row-cols-2 g-2"></div></div>
+                <div class="modal-footer border-secondary py-1">
+                    <button class="btn btn-success btn-sm" onclick="executarExportacaoFinal('XLS')">Excel</button>
+                    <button class="btn btn-primary btn-sm" onclick="executarExportacaoFinal('PDF')">PDF</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+<script src="https://cdn.datatables.net/1.13.7/js/jquery.dataTables.min.js"></script>
+<script src="https://cdn.datatables.net/1.13.7/js/dataTables.bootstrap5.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+
+<script>
+    let dbBase = [], dbErros = [], table = null, exportContext = 'BASE', nomeArquivoXML = "";
+
+    function limparZeros(v) { return v ? v.replace(/^0+/, '') : ""; }
+    function fmtBRL(v) { return parseFloat(v || 0).toLocaleString('pt-br', {style: 'currency', currency: 'BRL'}); }
+
+    // RECEPTOR DE DADOS GLOBAL
+    window.addEventListener('message', function(event) {
+        if (event.data.type === 'APLIC_DATA_LOAD') {
+            const { xmls } = event.data;
+            if (xmls && xmls.length > 0) {
+                const arquivoXml = xmls.find(x => x.name.includes('ITEM_LIQUIDACAO') || x.content.includes('ILIQPLIC_')) || xmls[0];
+                nomeArquivoXML = arquivoXml.name.toUpperCase().replace(".XML", "");
+                processarXML(arquivoXml.content);
+            }
+        }
+    });
+
+    window.onload = () => { window.parent.postMessage({ type: 'MODULE_READY', module: 'ITEM_LIQUIDACAO' }, '*'); };
+
+    async function gerenciarArquivos(input) {
+        const file = input.files[0];
+        if (!file) return;
+        nomeArquivoXML = file.name.toUpperCase().replace(".XML", "");
+        const reader = new FileReader();
+        reader.onload = e => processarXML(e.target.result);
+        reader.readAsText(file);
+    }
+
+    function processarXML(xmlText) {
+        const parser = new DOMParser();
+        const xmlDoc = parser.parseFromString(xmlText, "text/xml");
+        const rows = xmlDoc.getElementsByTagName("ROW");
+        const lines = xmlText.split(/\r?\n/);
+        
+        dbBase = []; dbErros = []; let tV = 0;
+        if(!rows.length) return;
+
+        const colNames = Array.from(rows[0].attributes).map(a => a.name);
+
+        for (let i = 0; i < rows.length; i++) {
+            let obj = {};
+            for (let a of rows[i].attributes) obj[a.name] = a.value;
+            
+            let realLine = i + 1;
+            const bE = `EMP_Numero="${obj.EMP_Numero}"`, bL = `LIQ_Numero="${obj.LIQ_Numero}"`;
+            for (let j = 0; j < Math.min(lines.length, 15000); j++) {
+                if (lines[j].includes(bE) && lines[j].includes(bL)) { realLine = j + 1; break; }
+            }
+            
+            obj["Linha XML"] = realLine;
+            dbBase.push(obj);
+            tV += parseFloat(obj.ILIQPLIC_ValorTotal || 0);
+
+            // VALIDAÇÃO E SUGESTÃO VALIDADA
+            let listaSugs = [];
+            const empS = limparZeros(obj.EMP_Numero);
+            const liqS = limparZeros(obj.LIQ_Numero);
+            const SUG_VAL = `Verificar se, para a liquidação nº ${liqS}, vinculada ao empenho nº ${empS}, existe registro de recebimento no sistema de Compras/Contratos com data e valor correspondentes aos da liquidação.`;
+
+            if (!obj.TIPL_Codigo || obj.TIPL_Codigo.trim() === "" || obj.TIPL_Codigo === "0") {
+                listaSugs.push(`• TIPL_Codigo AUSENTE: ${SUG_VAL}`);
+            }
+            if (!obj.UNDFRN_Codigo || obj.UNDFRN_Codigo.trim() === "" || obj.UNDFRN_Codigo === "0") {
+                listaSugs.push(`• UNDFRN_Codigo AUSENTE: ${SUG_VAL}`);
+            }
+
+            if (listaSugs.length > 0) {
+                dbErros.push({ 
+                    "Linha": realLine, "Org": obj.ORG_Codigo, "Unid": obj.UNOR_Codigo, 
+                    "Empenho": obj.EMP_Numero, "Liquidação": obj.LIQ_Numero, "Sugestões": listaSugs 
+                });
+            }
+        }
+        configurarTabela(colNames, tV);
+    }
+
+    function configurarTabela(cols, tv) {
+        if (table) table.destroy();
+        const fullCols = ["Linha XML", ...cols];
+        $('#tblHead').html(`<tr>${fullCols.map(c => `<th>${c}</th>`).join('')}</tr>`);
+        $('#tblBody').html(dbBase.map(r => `<tr>${fullCols.map(c => `<td>${r[c] || ''}</td>`).join('')}</tr>`).join(''));
+        
+        $('#countReg').text(dbBase.length);
+        $('#totalValor').text(fmtBRL(tv));
+        $('#xmlNameDisp').text(nomeArquivoXML);
+
+        // MOTOR DE BUSCA SEM PAGINAÇÃO (FULL SCROLL)
+        table = $('#tblItens').DataTable({
+            scrollX: true, 
+            paging: false, 
+            scrollY: "calc(100vh - 180px)", // Ajusta para ocupar todo o resto da tela
+            scrollCollapse: true,
+            dom: 'rt',
+            language: { url: '//cdn.datatables.net/plug-ins/1.13.7/i18n/pt-BR.json' }
+        });
+
+        $('#fEmp').on('keyup', function() { table.column(3).search(this.value).draw(); });
+        $('#fLiq').on('keyup', function() { table.column(4).search(this.value).draw(); });
+        $('#fGeral').on('keyup', function() { table.search(this.value).draw(); });
+
+        $('#countErrosBadge').text(dbErros.length);
+        $('#btnShowErrors').toggle(dbErros.length > 0);
+        $('#btnExpBase').show();
+        
+        // RENDERIZAÇÃO AGRUPADA (CONFORME IMAGE_664D06.PNG)
+        let htmlErros = "";
+        dbErros.forEach(e => {
+            e.Sugestões.forEach((sug, idx) => {
+                const isLast = idx === e.Sugestões.length - 1;
+                htmlErros += `<tr class="${isLast ? 'group-separator' : ''}">
+                    <td class="${idx > 0 ? 'cell-empty' : 'error-line-num'}">${idx === 0 ? e.Linha : ""}</td>
+                    <td class="${idx > 0 ? 'cell-empty' : ''}">${idx === 0 ? e.Org : ""}</td>
+                    <td class="${idx > 0 ? 'cell-empty' : ''}">${idx === 0 ? e.Unid : ""}</td>
+                    <td class="${idx > 0 ? 'cell-empty' : ''}">${idx === 0 ? e.Empenho : ""}</td>
+                    <td class="${idx > 0 ? 'cell-empty' : ''}">${idx === 0 ? e.Liquidação : ""}</td>
+                    <td class="col-sugestao">${sug}</td>
+                </tr>`;
+            });
+        });
+        $('#errorList').html(htmlErros);
+    }
+
+    function limparFiltros() { 
+        $('.filter-input').val(''); 
+        table.search('').columns().search('').draw(); 
+    }
+    function abrirPopUpErros() { new bootstrap.Modal('#popUpErros').show(); }
+
+    function abrirModalExport(ctx) {
+        exportContext = ctx;
+        const ref = ctx === 'BASE' ? dbBase[0] : dbErros[0];
+        $('#colList').html(Object.keys(ref).map(c => `<div class="col"><div class="form-check"><input class="form-check-input chk-exp" type="checkbox" value="${c}" id="chk_${c}" checked><label class="form-check-label">${c}</label></div></div>`).join(''));
+        new bootstrap.Modal('#modalExp').show();
+    }
+
+    function executarExportacaoFinal(tipo) {
+        const sel = Array.from(document.querySelectorAll('.chk-exp:checked')).map(el => el.value);
+        let dataExp = [];
+        if(exportContext === 'ERRO') dbErros.forEach(e => e.Sugestões.forEach(s => dataExp.push({...e, Sugestão: s})));
+        else dataExp = dbBase;
+
+        if (tipo === 'XLS') {
+            const ws = XLSX.utils.json_to_sheet(dataExp);
+            const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Auditoria");
+            XLSX.writeFile(wb, `Auditoria_${exportContext}_${nomeArquivoXML}.xlsx`);
+        } else {
+            const { jsPDF } = window.jspdf;
+            const doc = new jsPDF('l', 'mm', 'a3');
+            doc.text(`Relatório Auditoria - ${exportContext}`, 15, 10);
+            doc.autoTable({ head: [sel], body: dataExp.map(obj => sel.map(c => obj[c] || "")), startY: 15, theme: 'grid', styles: { fontSize: 8 } });
+            doc.save(`Auditoria_${exportContext}_${nomeArquivoXML}.pdf`);
+        }
+        bootstrap.Modal.getInstance('#modalExp').hide();
+    }
+</script>
+</body>
+</html>

@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <title>TCE/MT - Cadastro Geral v61.0</title>
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.28/jspdf.plugin.autotable.min.js"></script>
+    <link rel="stylesheet" href="https://cdn.datatables.net/1.13.7/css/dataTables.bootstrap5.min.css">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+
+    <style>
+        :root { 
+            --bg-dark: #121212; --card-dark: #1e1e1e; --primary-accent: #3498db; 
+            --text-main: #ffffff; --danger: #ff5252; --success: #2ecc71; --border: #333333; 
+        }
+        body { font-family: 'Segoe UI', sans-serif; background: var(--bg-dark) !important; color: var(--text-main) !important; padding: 5px; font-size: 11px; margin: 0; }
+        
+        .totals-panel { background: #252525; padding: 8px; border-radius: 8px; display: flex; justify-content: space-around; align-items: center; margin: 5px 10px; border-bottom: 3px solid var(--success); }
+        .filter-panel { background: var(--card-dark); padding: 10px; border-radius: 8px; margin: 5px 10px; border: 1px solid var(--border); }
+        .table-container { background: var(--card-dark) !important; padding: 10px; border-radius: 8px; margin: 5px 10px; border: 1px solid var(--border); }
+
+        .dataTables_wrapper { background-color: var(--card-dark) !important; color: var(--text-main) !important; }
+        table.dataTable { background-color: var(--card-dark) !important; color: var(--text-main) !important; border: 1px solid var(--border) !important; }
+        table.dataTable thead th { background-color: #2c2c2c !important; color: var(--success) !important; border-bottom: 2px solid var(--border) !important; white-space: nowrap; }
+        table.dataTable tbody td { background-color: var(--card-dark) !important; color: var(--text-main) !important; border-bottom: 1px solid var(--border) !important; white-space: nowrap; }
+        
+        .filter-row { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+        .filter-input { 
+            width: 90px; background: #121212; border: 1px solid #666; color: #ffffff !important; 
+            font-size: 9px; padding: 5px 3px; border-radius: 4px; text-align: center; 
+        }
+        .filter-input::placeholder { color: #ffffff !important; opacity: 1; font-weight: bold; }
+        .filter-input-large { width: 220px; text-align: left; padding: 6px 10px; font-size: 10px; border-color: var(--success); }
+        .filter-input-large::placeholder { color: var(--success) !important; }
+        
+        .btn-action { font-size: 10px; font-weight: bold; padding: 6px 12px; border-radius: 4px; text-transform: uppercase; }
+        
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-thumb { background: #444; border-radius: 4px; }
+    </style>
+</head>
+<body class="bg-dark">
+
+    <div class="d-flex justify-content-between align-items-center px-3 mt-2">
+        <span class="fw-bold" style="color: var(--success)">TCE/MT - CADASTRO GERAL APLIC v61.0</span>
+        <div class="d-flex gap-2">
+            <input type="file" id="uploadXML" accept=".xml" class="d-none" onchange="processarArquivos(this)">
+            <button class="btn btn-primary btn-action" onclick="document.getElementById('uploadXML').click()"><i class="bi bi-upload"></i> Importar XML</button>
+            <button class="btn btn-success btn-action" id="btnExpBase" style="display:none;" onclick="abrirModalExport('BASE')"><i class="bi bi-file-earmark-excel"></i> Exportar</button>
+        </div>
+    </div>
+
+    <div class="totals-panel shadow-sm">
+        <div class="text-center w-100">
+            <small class="text-uppercase text-info" style="font-size: 9px;">Total de Registros</small><br>
+            <span id="countNotas" class="fs-5 text-white">0</span>
+        </div>
+    </div>
+
+    <div class="filter-panel">
+        <div class="filter-row">
+            <input type="text" class="filter-input input-search" placeholder="ID/CNPJ" data-column="0">
+            <input type="text" class="filter-input input-search" placeholder="NOME" data-column="4" style="width: 150px;">
+            <input type="text" id="fGeral" class="filter-input filter-input-large" placeholder="PESQUISA GERAL...">
+            <button class="btn btn-primary btn-action" onclick="limparFiltros()"><i class="bi bi-eraser"></i> Limpar</button>
+        </div>
+    </div>
+
+    <div class="table-container shadow-sm">
+        <table id="tblNotas" class="table table-sm w-100">
+            <thead id="tblHead"></thead>
+            <tbody id="tblBody"></tbody>
+        </table>
+    </div>
+
+<script>
+    let dbBase = [], table = null, nomeTabelaOriginal = "CADASTRO_GERAL";
+
+    window.addEventListener('message', function(event) {
+        if (event.data.type === 'APLIC_DATA_LOAD') {
+            const alvo = event.data.specificXml || 
+                         (event.data.xmls ? event.data.xmls.find(x => x.name.toUpperCase().includes('CADASTRO_GERAL')) : null);
+            if (alvo) processarXML(alvo.content, alvo.name);
+        }
+    });
+
+    window.parent.postMessage({ type: 'DATA_REQUEST' }, '*');
+
+    function processarArquivos(input) {
+        const file = input.files[0];
+        if (file) {
+            const reader = new FileReader();
+            reader.onload = e => processarXML(e.target.result, file.name);
+            reader.readAsText(file);
+        }
+    }
+
+    function processarXML(xmlText, fileName) {
+        nomeTabelaOriginal = fileName.split('.')[0].toUpperCase();
+        const rows = new DOMParser().parseFromString(xmlText, "text/xml").getElementsByTagName("ROW");
+        dbBase = []; 
+
+        if(!rows.length) return;
+        
+        const cols = Array.from(rows[0].attributes).map(a => a.name);
+
+        for (let i = 0; i < rows.length; i++) {
+            let obj = {};
+            for (let a of rows[i].attributes) obj[a.name] = a.value;
+            dbBase.push(obj);
+        }
+        atualizarUI(cols);
+    }
+
+    function atualizarUI(cols) {
+        if (table) table.destroy();
+        document.getElementById('btnExpBase').style.display = 'block';
+        document.getElementById('countNotas').innerText = dbBase.length;
+
+        document.getElementById('tblHead').innerHTML = `<tr>${cols.map(c => `<th>${c}</th>`).join('')}</tr>`;
+        document.getElementById('tblBody').innerHTML = dbBase.map(r => `<tr>${cols.map(c => `<td>${r[c] || ''}</td>`).join('')}</tr>`).join('');
+
+        table = $('#tblNotas').DataTable({ 
+            scrollX: true, 
+            scrollY: "380px", 
+            paging: false, 
+            dom: 'rt',
+            language: { emptyTable: "Nenhum dado disponível" }
+        });
+        
+        $('.input-search').off('keyup').on('keyup', function() {
+            table.column($(this).data('column')).search(this.value).draw();
+        });
+        $('#fGeral').off('keyup').on('keyup', function() { table.search(this.value).draw(); });
+    }
+
+    function limparFiltros() { 
+        $('.filter-input, #fGeral').val(''); 
+        if(table) table.search('').columns().search('').draw(); 
+    }
+
+    // Modal de Exportação simplificado para manter o padrão
+    function abrirModalExport(ctx) {
+        const ref = dbBase[0] || {};
+        const cols = Object.keys(ref);
+        alert("Função de exportação pronta para colunas: " + cols.length);
+        // Aqui você pode inserir o seu código de modal padrão se desejar.
+    }
+</script>
+
+<script src="https://cdn.datatables.net/1.13.7/js/jquery.dataTables.min.js"></script>
+<script src="https://cdn.datatables.net/1.13.7/js/dataTables.bootstrap5.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>

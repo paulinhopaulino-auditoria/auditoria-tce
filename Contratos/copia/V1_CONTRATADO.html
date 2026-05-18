@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <title>TCE/MT - Cadastro de Contratados v62.0</title>
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.28/jspdf.plugin.autotable.min.js"></script>
+    <link rel="stylesheet" href="https://cdn.datatables.net/1.13.7/css/dataTables.bootstrap5.min.css">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    <style>
+        :root { --bg-dark: #121212; --card-dark: #1e1e1e; --primary-accent: #3498db; --text-main: #ffffff; --danger: #ff5252; --success: #2ecc71; --border: #333333; }
+        body { font-family: 'Segoe UI', sans-serif; background: var(--bg-dark) !important; color: var(--text-main) !important; padding: 5px; font-size: 11px; margin: 0; }
+        .totals-panel { background: #252525; padding: 8px; border-radius: 8px; display: flex; justify-content: space-around; align-items: center; margin: 5px 10px; border-bottom: 3px solid var(--primary-accent); }
+        .filter-panel { background: var(--card-dark); padding: 10px; border-radius: 8px; margin: 5px 10px; border: 1px solid var(--border); }
+        .table-container { background: var(--card-dark) !important; padding: 10px; border-radius: 8px; margin: 5px 10px; border: 1px solid var(--border); }
+        .dataTables_wrapper { background-color: var(--card-dark) !important; color: var(--text-main) !important; }
+        table.dataTable { background-color: var(--card-dark) !important; color: var(--text-main) !important; border: 1px solid var(--border) !important; }
+        table.dataTable thead th { background-color: #2c2c2c !important; color: var(--primary-accent) !important; border-bottom: 2px solid var(--border) !important; text-align: center; }
+        table.dataTable tbody td { background-color: var(--card-dark) !important; color: var(--text-main) !important; border-bottom: 1px solid var(--border) !important; }
+        .filter-input { width: 120px; background: #121212; border: 1px solid #666; color: #fff; font-size: 9px; padding: 5px; border-radius: 4px; text-align: center; }
+        .btn-action { font-size: 10px; font-weight: bold; padding: 6px 12px; }
+        
+        /* Estilos de Alinhamento e Info */
+        .mlic-centralizado { text-align: center !important; font-weight: bold; }
+        .val-destaque { color: #3498db !important; }
+        .info-tri { color: #f1c40f; cursor: help; margin-left: 5px; font-size: 12px; }
+        
+        .error-section { background: #1a1a1a; margin: 10px; border-radius: 8px; border-left: 5px solid var(--danger); }
+        .error-table { width: 100%; color: #fff; font-size: 11px; }
+    </style>
+</head>
+<body class="bg-dark">
+    <div class="d-flex justify-content-between align-items-center px-3 mt-2">
+        <span class="fw-bold" style="color: var(--primary-accent)">TCE/MT - AUDITORIA DE CONTRATADOS v62.0</span>
+        <div class="d-flex gap-2">
+            <input type="file" id="uploadXML" accept=".xml" class="d-none" onchange="lerArquivoLocal(this)">
+            <button class="btn btn-primary btn-action" onclick="document.getElementById('uploadXML').click()"><i class="bi bi-upload"></i> Importar XML</button>
+            <button class="btn btn-success btn-action" id="btnExpBase" style="display:none;" onclick="abrirModalExport('BASE')">Exportar Base</button>
+        </div>
+    </div>
+
+    <div class="totals-panel shadow-sm">
+        <div class="text-center w-100 border-end border-secondary">
+            <small class="text-info">Contratados</small><br><span id="countNotas" class="fs-5 text-white">0</span>
+        </div>
+        <div class="text-center w-100 border-start border-secondary">
+            <small class="text-info">Inconsistências</small><br><span id="countErrosTotal" class="fs-5 text-danger fw-bold">0</span>
+        </div>
+    </div>
+
+    <div class="filter-panel">
+        <div class="d-flex gap-2">
+            <input type="text" class="filter-input input-search" placeholder="Nº Contrato" data-column="1">
+            <input type="text" class="filter-input input-search" placeholder="CNPJ/CPF" data-column="3">
+            <input type="text" id="fGeral" class="filter-input w-50" placeholder="PESQUISA GERAL (NÚMERO, ADITIVO, IDENTIFICAÇÃO)...">
+            <button class="btn btn-primary btn-action" onclick="limparFiltros()">Limpar</button>
+        </div>
+    </div>
+
+    <div class="table-container shadow-sm">
+        <table id="tblNotas" class="table table-sm w-100">
+            <thead id="tblHead"></thead>
+            <tbody id="tblBody"></tbody>
+        </table>
+    </div>
+
+    <div class="error-section">
+        <div class="p-2 fw-bold border-bottom border-secondary d-flex justify-content-between">
+            <span>Alertas de Auditoria de Contratados</span>
+            <button class="btn btn-success btn-action" onclick="abrirModalExport('ERRO')" id="btnExpErro" style="display:none;">Exportar Alertas</button>
+        </div>
+        <div class="p-2"><table class="error-table w-100" id="errorTable" style="display:none;"><tbody id="errorList"></tbody></table></div>
+    </div>
+
+    <div class="modal fade" id="modalExp" tabindex="-1"><div class="modal-dialog modal-dialog-centered"><div class="modal-content bg-dark border-secondary text-white"><div id="colList" class="p-3 row row-cols-2"></div><div class="modal-footer"><button class="btn btn-success" onclick="executarExportacaoFinal('XLS')">Excel</button><button class="btn btn-danger" onclick="executarExportacaoFinal('PDF')">PDF</button></div></div></div></div>
+
+<script>
+    let dbBase = [], dbErros = [], table = null, exportContext = 'BASE';
+
+    const dicTipoContrato = {
+        "1": "Empréstimos Recebidos ou a Receber", "2": "Compra", "3": "Cooperação Técnica", "4": "Estágio",
+        "5": "Obra", "6": "Prestação de Serviço", "7": "Permuta", "8": "Cessão de uso",
+        "9": "Locação de software", "10": "Dívida Pública", "11": "Alienação de Bens (da UG para terceiros)",
+        "12": "Locação de Bens (da UG para terceiros)", "13": "Locação de Bens (de terceiros para a UG)",
+        "14": "Contrato de Gestão", "15": "Empréstimo Concedido ou a Conceder", "16": "Concessão de serviços públicos",
+        "17": "Cessão do direito de exploração econômica da folha de pagamento", "18": "Arrendamento",
+        "19": "Leasing", "20": "Aquisições de bens financiados junto ao fornecedor", "21": "Contratos de risco",
+        "22": "Concessão de Serviços Bancários(s/valor)", "23": "Contrato de Rateio",
+        "24": "Recebimento de crédito por dação em pagamento de bens móveis e imóveis",
+        "25": "Contrato de Parceria Público Privada – Administrativa", "26": "Contrato de Parceria Público Privada - Patrocinada",
+        "27": "Locação de Imóveis (da UG para terceiros)", "28": "Locação de Imóveis (de terceiros para a UG)",
+        "29": "Termo de Parceria", "30": "Termo de Fomento", "31": "Acordo de Colaboração",
+        "32": "Contrato de Credenciamento", "33": "Termo de Filiação(Res. Consulta n. 7/2015)",
+        "34": "Aquisição emergencial para COVID19 (Lei Federal 13.979/2020)",
+        "35": "Termo de Execução Cultural (Dec 11453/2023, Art 22, III)",
+        "36": "Termo de Acordo Administrativo", "37": "Termo de Colaboração", "38": "Contrato/Termo SIAFIC"
+    };
+
+    function processarXML(xmlText, fileName) {
+        const rows = new DOMParser().parseFromString(xmlText, "text/xml").getElementsByTagName("ROW");
+        dbBase = []; dbErros = [];
+        if(!rows.length) return;
+        const cols = Array.from(rows[0].attributes).map(a => a.name);
+        
+        for (let i = 0; i < rows.length; i++) {
+            let obj = {};
+            for (let a of rows[i].attributes) obj[a.name] = a.value;
+            dbBase.push(obj);
+            
+            // Auditoria
+            if (!obj.CG_Identificacao || obj.CG_Identificacao.trim() === "") {
+                dbErros.push({ "REF": obj.CONT_Numero || "S/N", "ERRO": "Sem Identificação", "DESC": "O contratado não possui CPF/CNPJ informado.", "SUG": "Preencher a identificação fiscal do contratado." });
+            }
+        }
+        atualizarUI(cols);
+    }
+
+    function atualizarUI(cols) {
+        if (table) table.destroy();
+        $('#countNotas').text(dbBase.length);
+        $('#countErrosTotal').text(dbErros.length);
+        
+        $('#tblHead').html(`<tr>${cols.map(c => `<th>${c}</th>`).join('')}</tr>`);
+        $('#tblBody').html(dbBase.map(r => `
+            <tr>${cols.map(c => {
+                const ehTipo = c === 'CONT_Tipo';
+                const ehCod = c.includes('Numero') || c.includes('Codigo') || c.includes('Identificacao') || ehTipo;
+                let classe = ehCod ? 'mlic-centralizado' : '';
+                if(c === 'CONT_Numero' || c === 'CG_Identificacao') classe += ' val-destaque';
+                
+                let conteudo = r[c] || '';
+                if (ehTipo && r[c]) {
+                    const desc = dicTipoContrato[r[c]] || "Tipo não catalogado";
+                    conteudo = `<span>${r[c]}</span><span class="info-tri" title="${desc}">▲</span>`;
+                }
+
+                return `<td class="${classe}">${conteudo}</td>`;
+            }).join('')}</tr>
+        `).join(''));
+
+        table = $('#tblNotas').DataTable({ scrollX: true, scrollY: "400px", paging: false, dom: 'rt' });
+        $('.input-search').on('keyup', function() { table.column($(this).data('column')).search(this.value).draw(); });
+        $('#fGeral').on('keyup', function() { table.search(this.value).draw(); });
+        $('#btnExpBase').show();
+
+        if(dbErros.length) {
+            $('#errorTable').show(); $('#btnExpErro').show();
+            $('#errorList').html(dbErros.map(e => `<tr><td class="text-info">${e.REF}</td><td class="text-danger">${e.ERRO}</td><td>${e.DESC}</td><td class="fst-italic">${e.SUG}</td></tr>`).join(''));
+        }
+    }
+
+    function lerArquivoLocal(input) {
+        const file = input.files[0];
+        if (file) {
+            const reader = new FileReader();
+            reader.onload = e => processarXML(e.target.result, file.name);
+            reader.readAsText(file);
+        }
+    }
+
+    window.addEventListener('message', function(event) {
+        if (event.data.type === 'APLIC_DATA_LOAD') {
+            const { xmls, specificXml } = event.data;
+            let alvo = specificXml || (xmls ? xmls.find(x => x.content.includes('CG_Identificacao')) : null);
+            if (alvo) processarXML(alvo.content, alvo.name);
+        }
+    });
+
+    window.parent.postMessage({ type: 'DATA_REQUEST' }, '*');
+    function limparFiltros() { $('.filter-input').val(''); table.search('').columns().search('').draw(); }
+    function abrirModalExport(ctx) { exportContext = ctx; const ref = ctx === 'BASE' ? dbBase[0] : dbErros[0]; $('#colList').html(Object.keys(ref).map(c => `<div class="col"><div class="form-check"><input class="form-check-input chk-exp" type="checkbox" value="${c}" id="chk_${c}" checked><label class="form-check-label small" for="chk_${c}">${c}</label></div></div>`).join('')); new bootstrap.Modal('#modalExp').show(); }
+    function executarExportacaoFinal(tipo) { const sel = Array.from(document.querySelectorAll('.chk-exp:checked')).map(el => el.value); const data = exportContext === 'BASE' ? dbBase : dbErros; const final = data.map(r => { let n = {}; sel.forEach(c => n[c] = r[c]); return n; }); if (tipo === 'XLS') { const ws = XLSX.utils.json_to_sheet(final); const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Dados"); XLSX.writeFile(wb, `CONTRATADO_${exportContext}.xlsx`); } else { const { jsPDF } = window.jspdf; const doc = new jsPDF('l', 'mm', 'a3'); doc.autoTable({ head: [sel], body: final.map(obj => sel.map(c => obj[c])) }); doc.save(`CONTRATADO_${exportContext}.pdf`); } }
+</script>
+<script src="https://cdn.datatables.net/1.13.7/js/jquery.dataTables.min.js"></script>
+<script src="https://cdn.datatables.net/1.13.7/js/dataTables.bootstrap5.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>

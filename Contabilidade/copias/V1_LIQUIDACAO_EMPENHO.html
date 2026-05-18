@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <title>TCE/MT - Auditoria Liquidação v12.4 Final</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.28/jspdf.plugin.autotable.min.js"></script>
+    
+    <style>
+        :root { --bg-dark: #121212; --card-dark: #1e1e1e; --primary-accent: #3498db; --text-main: #ffffff; --danger: #ff5252; --border: #333333; --value-blue: #3498db; }
+        body { font-family: 'Segoe UI', sans-serif; background: var(--bg-dark); color: var(--text-main); padding: 5px; font-size: 11px; margin: 0; }
+        
+        .totals-panel { background: #252525; padding: 8px; border-radius: 8px; display: flex; justify-content: space-around; align-items: center; margin: 5px 10px; font-size: 12px; border-bottom: 3px solid var(--primary-accent); font-weight: bold; }
+        #fileNameDisplay { background: #333; padding: 3px 10px; border-radius: 4px; border: 1px solid #555; max-width: 350px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        
+        .filter-panel { background: var(--card-dark); padding: 8px; border-radius: 8px; display: flex; flex-wrap: wrap; gap: 8px; margin: 5px 10px; align-items: flex-end; border: 1px solid var(--border); }
+        .filter-group { display: flex; flex-direction: column; }
+        .filter-group label { font-size: 9px; font-weight: bold; color: #ffffff; margin-bottom: 1px; }
+        .filter-group input { background: #2c2c2c; border: 1px solid var(--border); color: white; padding: 2px 5px; border-radius: 3px; height: 20px; font-size: 10px; }
+        
+        .btn-action { height: 22px; padding: 0 8px; cursor: pointer; border-radius: 4px; font-weight: bold; border: none; font-size: 9px; }
+        .btn-pdf { background: #2c3e50; color: #ecf0f1; }
+        .btn-csv { background: #1b5e20; color: #fff; }
+        .btn-clear { background: #c0392b; color: white; }
+        .btn-swap { background: #6c5ce7; color: white; margin-left: auto; }
+
+        .viewport { height: 48vh; overflow: auto; margin: 5px 10px; border: 1px solid var(--border); background: var(--card-dark); position: relative; }
+        .spacer { position: absolute; top: 0; left: 0; right: 0; z-index: -1; }
+        
+        .row-wrapper { display: flex; width: 100%; min-width: 2450px; box-sizing: border-box; border-bottom: 1px solid var(--border); }
+        .row-wrapper:hover { background: rgba(52, 152, 219, 0.1); }
+
+        .cell { padding: 2px 8px; white-space: nowrap; display: flex; align-items: center; min-height: 24px; box-sizing: border-box; border-right: 1px solid rgba(255,255,255,0.05); flex-shrink: 0; line-height: 1.2; }
+        
+        .w-linha { width: 85px; justify-content: center; font-weight: bold; color: #ffcc00; text-align: center; white-space: normal !important; }
+        .w-org, .w-unor { width: 45px; justify-content: center; }
+        .w-emp, .w-liq { width: 110px; }
+        .w-data { width: 85px; }
+        .w-matr { width: 150px; }
+        .w-conv { width: 130px; }
+        .w-val-header { width: 130px; text-align: right; justify-content: flex-end; color: var(--value-blue) !important; }
+        .w-val-cell { width: 130px; text-align: right; justify-content: flex-end; color: #ffffff !important; }
+        .w-sug { width: 550px; color: #ffa726; font-weight: bold; white-space: normal !important; display: flex; flex-direction: column; justify-content: center; padding: 4px 10px; }
+
+        .header-row { position: sticky; top: 0; background: #111; z-index: 30; border-bottom: 2px solid var(--border); font-weight: bold; text-transform: uppercase; color: var(--primary-accent); }
+        .invalid-field { background-color: #611a1a !important; color: #ff8a8a !important; font-weight: bold; border-left: 2px solid #ff5252; }
+
+        .error-section { margin: 15px 10px; background: var(--card-dark); border-radius: 8px; border: 2px solid var(--danger); display: none; overflow: hidden; }
+        .error-header { background: #2a0a0a; color: white; padding: 8px 15px; font-weight: bold; display: flex; align-items: center; gap: 10px; }
+        #errorCountBadge { background: white; color: var(--danger); width: 20px; height: 20px; display: flex; align-items: center; justify-content: center; border-radius: 50%; font-size: 10px; font-weight: 900; }
+        
+        .error-table-wrapper { overflow: auto; max-height: 350px; background: #151515; }
+        .error-table-wrapper .row-wrapper { min-width: 2100px; height: auto !important; }
+
+        #modalColunas { display: none; position: fixed; z-index: 1000; left: 0; top: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.85); justify-content: center; align-items: center; }
+        .modal-content { background: var(--card-dark); padding: 20px; border-radius: 12px; width: 450px; border: 1px solid var(--primary-accent); }
+        .chk-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 15px 0; color: #fff; }
+        .modal-btn-confirm { width: 100%; padding: 10px; background: var(--primary-accent); color: white; border: none; cursor: pointer; font-weight: bold; border-radius: 6px; }
+
+        #loading-overlay { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.95); z-index: 2000; justify-content: center; align-items: center; flex-direction: column; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+    </style>
+</head>
+<body>
+
+    <div id="loading-overlay">
+        <div style="border: 4px solid #f3f3f3; border-top: 4px solid var(--primary-accent); border-radius: 50%; width: 50px; height: 50px; animation: spin 1s linear infinite;"></div>
+        <p style="margin-top: 15px; font-weight: bold; color: white;">AUDITANDO LIQUIDAÇÕES...</p>
+    </div>
+
+    <div id="upload-card" style="text-align: center; padding: 60px;">
+        <h2 style="color: var(--primary-accent);">Auditoria de Liquidação <small style="font-size: 10px; color: #aaa;">v12.4</small></h2>
+        <div class="upload-area" onclick="document.getElementById('fInput').click()" style="border: 2px dashed #444; padding: 40px; border-radius: 10px; cursor: pointer;">📂 CARREGAR LIQUIDACAO_EMPENHO.XML</div>
+        <input type="file" id="fInput" accept=".xml" hidden>
+    </div>
+
+    <div id="ui-container" style="display: none;">
+        <div class="totals-panel">
+            <div id="fileNameDisplay">---</div>
+            <div id="regCount">REGISTROS: 0</div>
+            <div id="totalLiq">VALOR TOTAL: R$ 0,00</div>
+        </div>
+
+        <div class="filter-panel">
+            <div class="filter-group"><label>Órgão</label><input type="text" id="fOrg" style="width:40px" oninput="aplicarFiltros()"></div>
+            <div class="filter-group"><label>Empenho</label><input type="text" id="fEmp" style="width:100px" oninput="aplicarFiltros()"></div>
+            <div class="filter-group"><label>Liquidação</label><input type="text" id="fLiq" style="width:100px" oninput="aplicarFiltros()"></div>
+            <div class="filter-group"><label>Matrícula</label><input type="text" id="fMatr" style="width:90px" oninput="aplicarFiltros()"></div>
+            <div class="filter-group"><label>VALOR MÍN.</label><input type="number" id="vMin" style="width:90px" onkeydown="if(event.key==='Enter') aplicarFiltros()"></div>
+            <div class="filter-group"><label>VALOR MÁX.</label><input type="number" id="vMax" style="width:90px" onkeydown="if(event.key==='Enter') aplicarFiltros()"></div>
+            
+            <button class="btn-action btn-clear" onclick="limparFiltrosPesquisa()">🗑️ LIMPAR</button>
+            <button class="btn-action btn-pdf" onclick="prepararExportacao('pdf_main')">📄 PDF BASE</button>
+            <button class="btn-action btn-csv" onclick="prepararExportacao('csv_main')">📊 CSV BASE</button>
+            <button class="btn-action btn-swap" onclick="document.getElementById('fInput').click()">🔄 NOVO XML</button>
+        </div>
+
+        <div class="viewport" id="viewport" onscroll="renderVirtualTable()">
+            <div class="header-row row-wrapper">
+                <div class="cell w-linha">Linha do XML</div>
+                <div class="cell w-org">Org</div><div class="cell w-unor">Unor</div>
+                <div class="cell w-emp">Empenho</div><div class="cell w-liq">Liquidação</div><div class="cell w-data">Data</div>
+                <div class="cell w-matr">Matr. Resp.</div><div class="cell w-matr">Matr. Atesto</div>
+                <div class="cell w-data">Data Atesto</div><div class="cell w-data">Exigibil.</div>
+                <div class="cell w-val-header">Valor</div><div class="cell w-tipo">Tipo</div>
+                <div class="cell w-conv">Convênio</div><div class="cell w-conv">Aditivo</div>
+            </div>
+            <div id="spacer" class="spacer"></div>
+            <div id="tbody_main"></div>
+        </div>
+
+        <div id="errorPanel" class="error-section">
+            <div class="error-header">RELATÓRIO DE INCONSISTÊNCIAS <span id="errorCountBadge">0</span></div>
+            <div class="error-table-wrapper">
+                <div class="header-row row-wrapper" style="position: sticky; top: 0; z-index: 10;">
+                    <div class="cell w-linha">Linha do XML</div>
+                    <div class="cell w-emp">Empenho</div><div class="cell w-liq">Liquidação</div>
+                    <div class="cell w-data">Data</div><div class="cell w-matr">Matr. Resp.</div>
+                    <div class="cell w-matr">Matr. Atesto</div><div class="cell w-val-header">Valor</div>
+                    <div class="cell w-conv">Convênio</div><div class="cell w-conv">Aditivo</div>
+                    <div class="cell w-sug">Sugestão</div>
+                </div>
+                <div id="errorTbody"></div>
+            </div>
+            <div style="padding: 10px; background: #111; display: flex; justify-content: flex-end; gap: 10px;">
+                <button class="btn-action btn-csv" onclick="prepararExportacao('csv_error')">CSV ERROS</button>
+                <button class="btn-action btn-pdf" style="background:#c62828;" onclick="prepararExportacao('pdf_error')">PDF ERROS</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="modalColunas">
+        <div class="modal-content">
+            <h3 id="modalTitle" style="margin-top:0; color: var(--primary-accent); font-size: 14px;">SELECIONE AS COLUNAS</h3>
+            <div id="listaCheckboxes" class="chk-grid"></div>
+            <button class="modal-btn-confirm" onclick="confirmarExportacao()">GERAR ARQUIVO</button>
+            <button onclick="fecharModal()" style="width:100%; margin-top:10px; background:none; border:none; color:#aaa; cursor:pointer;">Cancelar</button>
+        </div>
+    </div>
+
+<script>
+    let allRowsData = [], filteredRows = [], errorRows = [], tipoExportacao = '', nomeBaseOriginal = '';
+    const ROW_HEIGHT = 25;
+    const VISIBLE_COUNT = 40;
+
+    const colunasConfig = [
+        {id:'linha', label:'Linha do XML'}, {id:'org', label:'Org'}, {id:'unor', label:'Unor'}, {id:'emp', label:'Empenho'},
+        {id:'liq', label:'Liquidação'}, {id:'data', label:'Data'}, {id:'matr', label:'Matr. Responsável'},
+        {id:'matrAtesto', label:'Matr. Atesto'}, {id:'atestoData', label:'Data Atesto'},
+        {id:'exig', label:'Exigibilidade'}, {id:'val', label:'Valor'}, {id:'tipo', label:'Tipo Doc'},
+        {id:'conv', label:'Convênio'}, {id:'adit', label:'Aditivo'}, {id:'sug', label:'Sugestão'}
+    ];
+
+    function isFormatoConvenioInvalido(val) {
+        if (!val || val.trim() === "") return false;
+        const regex = /^\d{11}\/\d{4}$/;
+        return !regex.test(val);
+    }
+
+    function formatMatricula(val, isErrorTable = false) {
+        if (!val || val.trim() === "") return "Matrícula não informada";
+        if (isErrorTable && val === "0000000000") return "0000000000 inválida";
+        return val;
+    }
+
+    function formatMoeda(val) {
+        return parseFloat(val).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+    }
+
+    function limparNumero(txt) {
+        if (!txt || !txt.includes('/')) return txt;
+        const parts = txt.split('/');
+        return parseInt(parts[0], 10) + '/' + parts[1];
+    }
+
+    function validarLinha(r) {
+        let erros = [];
+        const liqLimpa = limparNumero(r.liq);
+        const empLimpo = limparNumero(r.emp);
+        if (!r.matr || r.matr.trim() === "" || r.matr === "0000000000") {
+            erros.push(`Informe uma matrícula válida no campo adicional para o responsável pela liquidação nº ${liqLimpa}`);
+        }
+        if (!r.matrAtesto || r.matrAtesto.trim() === "" || r.matrAtesto === "0000000000") {
+            erros.push(`Informe a matrícula do fiscal responsável pela liquidação nº ${liqLimpa}`);
+        }
+        if (parseFloat(r.val) <= 0) {
+            erros.push("Valor da liquidação nulo ou negativo");
+        }
+        if (isFormatoConvenioInvalido(r.conv) || isFormatoConvenioInvalido(r.adit)) {
+            erros.push(`Verifique se os dados do convênio/aditivo informado no empenho nº ${empLimpo} estão corretos.`);
+        }
+        return erros.length > 0 ? erros.join("<br>") : null;
+    }
+
+    // Função unificada para processar o XML vinda de arquivo ou Dashboard
+    function carregarDadosXML(rawContent, fileName) {
+        nomeBaseOriginal = fileName.replace(/\.[^/.]+$/, "");
+        document.getElementById('loading-overlay').style.display = 'flex';
+        
+        setTimeout(() => {
+            const lines = rawContent.split(/\r?\n/);
+            const xmlDoc = new DOMParser().parseFromString(rawContent, "text/xml");
+            const rows = xmlDoc.querySelectorAll('ROW');
+            let currentFilePointer = 0;
+            
+            allRowsData = Array.from(rows).map((row) => {
+                const empNum = row.getAttribute("EMP_Numero");
+                const liqNum = row.getAttribute("LIQ_Numero");
+                let realLine = "N/A";
+                for (let i = currentFilePointer; i < lines.length; i++) {
+                    if (lines[i].includes(`EMP_Numero="${empNum}"`) && lines[i].includes(`LIQ_Numero="${liqNum}"`)) {
+                        realLine = i + 1;
+                        currentFilePointer = i;
+                        break;
+                    }
+                }
+                return {
+                    linha: realLine,
+                    org: row.getAttribute("ORG_Codigo") || "",
+                    unor: row.getAttribute("UNOR_Codigo") || "",
+                    emp: empNum || "",
+                    liq: liqNum || "",
+                    data: row.getAttribute("LIQ_Data") || "",
+                    matr: row.getAttribute("PESS_Matricula") || "",
+                    matrAtesto: row.getAttribute("PESS_MatriculaRespAtesto") || "",
+                    atestoData: row.getAttribute("LIQ_DataAtesto") || "",
+                    exig: row.getAttribute("LIQ_DataExigibilidade") || "",
+                    val: row.getAttribute("LIQ_Valor") || "0.00",
+                    tipo: row.getAttribute("LIQ_TipoDocumentoHabil") || "",
+                    conv: row.getAttribute("CONV_Numero") || "",
+                    adit: row.getAttribute("CONV_NumAditivo") || ""
+                };
+            });
+            
+            document.getElementById('fileNameDisplay').textContent = fileName.toUpperCase();
+            aplicarFiltros();
+            document.getElementById('ui-container').style.display = 'block';
+            document.getElementById('upload-card').style.display = 'none';
+            document.getElementById('loading-overlay').style.display = 'none';
+        }, 100);
+    }
+
+    document.getElementById('fInput').addEventListener('change', function(e) {
+        const file = e.target.files[0];
+        if(!file) return;
+        const reader = new FileReader();
+        reader.onload = function(h) {
+            carregarDadosXML(h.target.result, file.name);
+        };
+        reader.readAsText(file);
+    });
+
+    function aplicarFiltros() {
+        const f = {
+            org: document.getElementById('fOrg').value.toLowerCase(),
+            emp: document.getElementById('fEmp').value.toLowerCase(),
+            liq: document.getElementById('fLiq').value.toLowerCase(),
+            mat: document.getElementById('fMatr').value.toLowerCase(),
+            vMin: parseFloat(document.getElementById('vMin').value) || 0,
+            vMax: parseFloat(document.getElementById('vMax').value) || Infinity
+        };
+        let vTotal = 0; errorRows = [];
+        filteredRows = allRowsData.filter(r => {
+            const val = parseFloat(r.val);
+            const match = r.org.toLowerCase().includes(f.org) && r.emp.toLowerCase().includes(f.emp) && 
+                          r.liq.toLowerCase().includes(f.liq) && (r.matr.includes(f.mat) || r.matrAtesto.includes(f.mat)) &&
+                          val >= f.vMin && val <= f.vMax;
+            if(match) {
+                vTotal += val;
+                const erro = validarLinha(r);
+                if(erro) { r.sugestao = erro; errorRows.push(r); }
+            }
+            return match;
+        });
+        document.getElementById('regCount').textContent = `REGISTROS: ${filteredRows.length}`;
+        document.getElementById('totalLiq').textContent = `VALOR TOTAL: ${formatMoeda(vTotal)}`;
+        document.getElementById('errorCountBadge').textContent = errorRows.length;
+        document.getElementById('errorPanel').style.display = errorRows.length > 0 ? 'block' : 'none';
+        renderErrorTable();
+        document.getElementById('spacer').style.height = (filteredRows.length * ROW_HEIGHT) + "px";
+        renderVirtualTable();
+    }
+
+    function renderVirtualTable() {
+        const viewport = document.getElementById('viewport');
+        const startIndex = Math.floor(viewport.scrollTop / ROW_HEIGHT);
+        const endIndex = Math.min(startIndex + VISIBLE_COUNT, filteredRows.length);
+        let html = "";
+        for (let i = startIndex; i < endIndex; i++) {
+            const r = filteredRows[i];
+            const isInvM1 = (!r.matr || r.matr.trim() === "" || r.matr === "0000000000");
+            const isInvM2 = (!r.matrAtesto || r.matrAtesto.trim() === "" || r.matrAtesto === "0000000000");
+            const isInvConv = isFormatoConvenioInvalido(r.conv);
+            const isInvAdit = isFormatoConvenioInvalido(r.adit);
+            html += `<div class="row-wrapper" style="position:absolute; top:${(i * ROW_HEIGHT) + 26}px;">
+                <div class="cell w-linha">${r.linha}</div><div class="cell w-org">${r.org}</div><div class="cell w-unor">${r.unor}</div>
+                <div class="cell w-emp">${r.emp}</div><div class="cell w-liq">${r.liq}</div><div class="cell w-data">${r.data}</div>
+                <div class="cell w-matr ${isInvM1 ? 'invalid-field' : ''}">${formatMatricula(r.matr)}</div>
+                <div class="cell w-matr ${isInvM2 ? 'invalid-field' : ''}">${formatMatricula(r.matrAtesto)}</div>
+                <div class="cell w-data">${r.atestoData}</div><div class="cell w-data">${r.exig}</div>
+                <div class="cell w-val-cell">${formatMoeda(r.val)}</div>
+                <div class="cell w-tipo">${r.tipo}</div>
+                <div class="cell w-conv ${isInvConv ? 'invalid-field' : ''}">${r.conv}</div>
+                <div class="cell w-conv ${isInvAdit ? 'invalid-field' : ''}">${r.adit}</div>
+            </div>`;
+        }
+        document.getElementById('tbody_main').innerHTML = html;
+    }
+
+    function renderErrorTable() {
+        let h = "";
+        errorRows.forEach(r => {
+            const isInvM1 = (!r.matr || r.matr.trim() === "" || r.matr === "0000000000");
+            const isInvM2 = (!r.matrAtesto || r.matrAtesto.trim() === "" || r.matrAtesto === "0000000000");
+            const isInvConv = isFormatoConvenioInvalido(r.conv);
+            const isInvAdit = isFormatoConvenioInvalido(r.adit);
+            h += `<div class="row-wrapper" style="padding: 10px 0; border-bottom: 1px solid #333; height: auto;">
+                <div class="cell w-linha">${r.linha}</div><div class="cell w-emp">${r.emp}</div><div class="cell w-liq">${r.liq}</div>
+                <div class="cell w-data">${r.data}</div>
+                <div class="cell w-matr ${isInvM1 ? 'invalid-field' : ''}">${formatMatricula(r.matr, true)}</div>
+                <div class="cell w-matr ${isInvM2 ? 'invalid-field' : ''}">${formatMatricula(r.matrAtesto, true)}</div>
+                <div class="cell w-val-cell">${formatMoeda(r.val)}</div>
+                <div class="cell w-conv ${isInvConv ? 'invalid-field' : ''}">${r.conv}</div>
+                <div class="cell w-conv ${isInvAdit ? 'invalid-field' : ''}">${r.adit}</div>
+                <div class="cell w-sug">${r.sugestao}</div>
+            </div>`;
+        });
+        document.getElementById('errorTbody').innerHTML = h;
+    }
+
+    function prepararExportacao(tipo) {
+        tipoExportacao = tipo;
+        const prefixoModal = tipo.includes('main') ? "Auditoria Base: " : "Validação de Erros: ";
+        document.getElementById('modalTitle').textContent = prefixoModal + nomeBaseOriginal;
+        let lista;
+        if (tipo.includes('main')) {
+            lista = colunasConfig.filter(c => c.id !== 'sug');
+        } else {
+            const idsErros = ['linha', 'emp', 'liq', 'data', 'matr', 'matrAtesto', 'val', 'conv', 'adit', 'sug'];
+            lista = colunasConfig.filter(c => idsErros.includes(c.id));
+        }
+        document.getElementById('listaCheckboxes').innerHTML = lista.map(c => `<div><input type="checkbox" id="chk_${c.id}" checked> <label for="chk_${c.id}">${c.label}</label></div>`).join('');
+        document.getElementById('modalColunas').style.display = 'flex';
+    }
+
+    function fecharModal() { document.getElementById('modalColunas').style.display = 'none'; }
+
+    function confirmarExportacao() {
+        const sel = colunasConfig.filter(c => document.getElementById(`chk_${c.id}`)?.checked);
+        const dados = tipoExportacao.includes('main') ? filteredRows : errorRows;
+        const prefixoFinal = tipoExportacao.includes('main') ? "Auditoria Base " : "Validação de Erros ";
+        const nomeDocumentoFinal = prefixoFinal + nomeBaseOriginal;
+        fecharModal();
+        document.getElementById('loading-overlay').style.display = 'flex';
+        setTimeout(() => {
+            if (tipoExportacao.includes('csv')) {
+                let csv = '\uFEFF' + sel.map(c => c.label).join(';') + '\n';
+                dados.forEach(r => csv += sel.map(s => {
+                    let val = r[s.id] || '';
+                    if(s.id === 'matr' || s.id === 'matrAtesto') val = formatMatricula(val, tipoExportacao.includes('error'));
+                    if(s.id === 'val') val = formatMoeda(r.val);
+                    if(s.id === 'sug') val = r.sugestao.replace(/<br>/g, " | ");
+                    return `"${val.toString().replace(/"/g, '""')}"`;
+                }).join(';') + '\n');
+                const link = document.createElement("a");
+                link.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
+                link.download = nomeDocumentoFinal + ".csv"; link.click();
+            } else {
+                const { jsPDF } = window.jspdf;
+                const doc = new jsPDF('l', 'mm', 'a4');
+                doc.autoTable({
+                    head: [sel.map(s => s.label)],
+                    body: dados.map(r => sel.map(s => {
+                        let val = r[s.id] || '';
+                        if(s.id === 'matr' || s.id === 'matrAtesto') val = formatMatricula(val, tipoExportacao.includes('error'));
+                        if(s.id === 'val') val = formatMoeda(r.val);
+                        if(s.id === 'sug') val = r.sugestao.replace(/<br>/g, "\n");
+                        return val;
+                    })),
+                    theme: 'grid', styles: { fontSize: 6, fillColor: null, cellPadding: 1 }, 
+                    headStyles: { fillColor: null, textColor: [0, 0, 0], fontStyle: 'bold', lineWidth: 0.1 },
+                    margin: { top: 15 },
+                    didDrawPage: function (data) {
+                        doc.setFontSize(10);
+                        doc.text(nomeDocumentoFinal, 14, 10);
+                    }
+                });
+                doc.save(nomeDocumentoFinal + ".pdf");
+            }
+            document.getElementById('loading-overlay').style.display = 'none';
+        }, 500);
+    }
+
+    function limparFiltrosPesquisa() {
+        ['fOrg','fEmp','fLiq','fMatr','vMin','vMax'].forEach(id => document.getElementById(id).value = '');
+        aplicarFiltros();
+    }
+
+    // ==========================================
+    // RECEPTOR DE MENSAGEM DO DASHBOARD GLOBAL
+    // ==========================================
+    window.addEventListener('message', function(event) {
+        if (event.data.type === 'APLIC_DATA_LOAD') {
+            const { xmls, specificXml } = event.data;
+            
+            let xmlParaProcessar = null;
+
+            // Prioridade 1: Arquivo exato identificado pelo Dashboard
+            if (specificXml) {
+                xmlParaProcessar = specificXml;
+            } 
+            // Prioridade 2: Busca por conteúdo (fallback)
+            else if (xmls.length > 0) {
+                xmlParaProcessar = xmls.find(x => x.content.includes('LIQ_Numero') && x.content.includes('EMP_Numero')) || xmls[0];
+            }
+
+            if (xmlParaProcessar) {
+                console.log("Liquidação: Recebendo carga global - " + xmlParaProcessar.name);
+                carregarDadosXML(xmlParaProcessar.content, xmlParaProcessar.name);
+            }
+        }
+    });
+</script>
+</body>
+</html>

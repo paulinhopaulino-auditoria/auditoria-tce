@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <title>TCE/MT - Auditoria Decreto APLIC v62.0</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.28/jspdf.plugin.autotable.min.js"></script>
+    <link rel="stylesheet" href="https://cdn.datatables.net/1.13.7/css/dataTables.bootstrap5.min.css">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+
+    <style>
+        :root { 
+            --bg-dark: #121212; --card-dark: #1e1e1e; --primary-accent: #3498db; 
+            --text-main: #ffffff; --danger: #ff5252; --success: #2ecc71; --border: #333333; 
+        }
+        body { font-family: 'Segoe UI', sans-serif; background: var(--bg-dark) !important; color: var(--text-main) !important; padding: 5px; font-size: 11px; margin: 0; }
+        .totals-panel { background: #252525; padding: 8px; border-radius: 8px; display: flex; justify-content: space-around; align-items: center; margin: 5px 10px; border-bottom: 3px solid var(--primary-accent); }
+        .table-container { background: var(--card-dark) !important; padding: 10px; border-radius: 8px; margin: 5px 10px; border: 1px solid var(--border); }
+        .dataTables_wrapper { background-color: var(--card-dark) !important; color: var(--text-main) !important; }
+        table.dataTable { background-color: var(--card-dark) !important; color: var(--text-main) !important; border: 1px solid var(--border) !important; }
+        table.dataTable thead th { background-color: #2c2c2c !important; color: var(--primary-accent) !important; border-bottom: 2px solid var(--border) !important; }
+        table.dataTable tbody td { background-color: var(--card-dark) !important; color: var(--text-main) !important; border-bottom: 1px solid var(--border) !important; }
+        .btn-action { font-size: 10px; font-weight: bold; padding: 6px 12px; border-radius: 4px; text-transform: uppercase; }
+        .error-section { background: #1a1a1a; margin: 10px; border-radius: 8px; border-left: 5px solid var(--danger); overflow: hidden; }
+        .error-header { padding: 10px; font-weight: bold; background: #222; border-bottom: 1px solid #333; display: flex; align-items: center; justify-content: space-between; }
+        .error-table { width: 100%; border-collapse: collapse; color: #fff; font-size: 10px; }
+        .error-table td { padding: 10px 8px; border-bottom: 1px solid #222; vertical-align: middle; white-space: pre-line; }
+        .cell-error { background-color: rgba(255, 82, 82, 0.2) !important; color: #ff5252 !important; font-weight: bold; }
+        .badge-circle { background-color: #ffffff; color: #ff0000; border-radius: 50%; width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; font-weight: bold; margin: 0 5px; }
+    </style>
+</head>
+<body class="bg-dark">
+
+    <div class="d-flex justify-content-between align-items-center px-3 mt-2">
+        <span class="fw-bold" style="color: var(--primary-accent)">TCE/MT - AUDITORIA DECRETO APLIC v62.0</span>
+        <div class="d-flex gap-2">
+            <input type="file" id="uploadFiles" accept=".xml,.pdf" multiple class="d-none" onchange="gerenciarArquivos(this)">
+            <button class="btn btn-primary btn-action" onclick="document.getElementById('uploadFiles').click()"><i class="bi bi-upload"></i> Selecionar Arquivos</button>
+            <button class="btn btn-success btn-action" id="btnExpBase" style="display:none;" onclick="abrirModalExport('BASE')"><i class="bi bi-file-earmark-excel"></i> Exportar Base</button>
+        </div>
+    </div>
+
+    <div class="totals-panel shadow-sm">
+        <div class="text-center w-100 border-end border-secondary"><small class="text-info" style="font-size: 9px;">Registros no XML</small><br><span id="countDecretos" class="fs-5">0</span></div>
+        <div class="text-center w-100 border-end border-secondary"><small class="text-info" style="font-size: 9px;">Créditos Adicionais</small><br><span id="totalCredito" class="fs-5">R$ 0,00</span></div>
+        <div class="text-center w-100"><small class="text-info" style="font-size: 9px;">PDFs Válidos (Decreto)</small><br><span id="countPdfs" class="fs-5">0</span></div>
+    </div>
+
+    <div class="table-container shadow-sm">
+        <table id="tblDecretos" class="table table-sm w-100">
+            <thead id="tblHead"></thead>
+            <tbody id="tblBody"></tbody>
+        </table>
+    </div>
+
+    <div class="error-section">
+        <div class="error-header">
+            <div>Inconsistências identificadas: <span class="badge-circle" id="countErros">0</span></div>
+            <button class="btn btn-success btn-action" onclick="abrirModalExport('ERRO')" id="btnExpErro" style="display:none;"><i class="bi bi-download"></i> Exportar Relatório</button>
+        </div>
+        <div class="error-body">
+            <table class="error-table" id="errorTable" style="display:none;">
+                <thead>
+                    <tr><th style="width: 80px;">Linha XML</th><th>DECR_NUMERO</th><th>DATA</th><th>ARQUIVO PDF</th><th>SUGESTÃO</th></tr>
+                </thead>
+                <tbody id="errorList"></tbody>
+            </table>
+            <div id="successMsg" style="color: var(--success); padding: 30px; text-align: center; font-size: 13px; display: none;">Decreto sem inconsistências.</div>
+        </div>
+    </div>
+
+<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+<script src="https://cdn.datatables.net/1.13.7/js/jquery.dataTables.min.js"></script>
+<script src="https://cdn.datatables.net/1.13.7/js/dataTables.bootstrap5.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+
+<script>
+    let dbBase = [], dbErros = [], table = null, listaArquivosCarregados = [], nomeTabelaOriginal = "DECRETO";
+    const iconeErro = '<i class="bi bi-x-circle-fill text-danger"></i>';
+
+    function limparZerosEsquerda(val) {
+        if (!val) return "";
+        return val.split('/').map(parte => parte.replace(/^0+/, '') || '0').join('/');
+    }
+
+    async function gerenciarArquivos(input) {
+        if (input.files) {
+            const arquivosInput = Array.from(input.files);
+            listaArquivosCarregados = [];
+            
+            arquivosInput.forEach(f => {
+                const nome = f.name.toUpperCase();
+                // BLINDAGEM: Desconsidera PDFs que começam com NTFSC_ (Notas Fiscais)
+                if(nome.endsWith('.PDF') && !nome.startsWith('NTFSC_')) {
+                    listaArquivosCarregados.push(nome);
+                }
+            });
+
+            let xmlFile = arquivosInput.find(f => f.name.toLowerCase().endsWith('.xml'));
+            if (xmlFile) {
+                const reader = new FileReader();
+                reader.onload = e => processarXML(e.target.result, xmlFile.name);
+                reader.readAsText(xmlFile);
+            }
+        }
+    }
+
+    function processarXML(xmlText, fileName) {
+        if (!xmlText.includes('DECR_Numero')) return;
+
+        nomeTabelaOriginal = fileName.split('.')[0].toUpperCase();
+        const rows = new DOMParser().parseFromString(xmlText, "text/xml").getElementsByTagName("ROW");
+        const lines = xmlText.split('\n');
+        dbBase = []; dbErros = []; let totalCredito = 0; let pdfsNoXml = [];
+
+        for (let i = 0; i < rows.length; i++) {
+            let obj = {};
+            for (let a of rows[i].attributes) obj[a.name] = a.value;
+            
+            obj["Linha XML"] = lines.findIndex(l => l.includes(`DECR_Numero="${obj.DECR_Numero}"`)) + 1 || (i + 1);
+            dbBase.push(obj);
+
+            totalCredito += parseFloat(obj.DECR_ValorCreditoAdicional || 0);
+            if(obj.DECR_NomeArqPDF) pdfsNoXml.push(obj.DECR_NomeArqPDF.toUpperCase());
+
+            let sug = [];
+            let pdfNoXml = obj.DECR_NomeArqPDF ? obj.DECR_NomeArqPDF.toUpperCase() : "";
+            
+            let ePDFVazio = pdfNoXml === "";
+            let ePDFNaoEncontrado = !ePDFVazio && !listaArquivosCarregados.includes(pdfNoXml);
+            let eVeic = !obj.DECR_VeicComunicacao || obj.DECR_VeicComunicacao.trim() === "";
+            let numLimpo = limparZerosEsquerda(obj.DECR_Numero);
+
+            if (ePDFVazio || ePDFNaoEncontrado) {
+                sug.push(`Atualizar o cadastro do Decreto nº ${numLimpo}, e anexar o respectivo documento em formato PDF.`);
+            }
+            if (eVeic) {
+                sug.push(`Atualizar o cadastro do Decreto nº ${numLimpo}, incluindo a(s) fonte(s) de divulgação correspondente(s).`);
+            }
+
+            if (sug.length > 0) {
+                dbErros.push({
+                    "Linha XML": obj["Linha XML"],
+                    "DECR_NUMERO": obj.DECR_Numero,
+                    "DATA": obj.DECR_Data,
+                    "ARQUIVO PDF": obj.DECR_NomeArqPDF || "VAZIO",
+                    "SUGESTÃO": sug.join('\n'),
+                    "_ePDF": ePDFVazio || ePDFNaoEncontrado,
+                    "_eVeic": eVeic
+                });
+            }
+        }
+
+        listaArquivosCarregados.forEach(pdf => {
+            if (!pdfsNoXml.includes(pdf)) {
+                dbErros.push({ 
+                    "Linha XML": "-", "DECR_NUMERO": "-", "DATA": "-", 
+                    "ARQUIVO PDF": pdf, "SUGESTÃO": `O arquivo físico "${pdf}" não consta no XML de Decretos.`, "_ePDF": true 
+                });
+            }
+        });
+
+        atualizarUI(totalCredito);
+    }
+
+    function atualizarUI(tCred) {
+        if (table) table.destroy();
+        const cols = dbBase.length > 0 ? Object.keys(dbBase[0]) : [];
+
+        $('#countDecretos').text(dbBase.length);
+        $('#totalCredito').text(tCred.toLocaleString('pt-br',{style:'currency',currency:'BRL'}));
+        $('#countPdfs').text(listaArquivosCarregados.length);
+        $('#countErros').text(dbErros.length);
+        $('#btnExpBase').show();
+
+        $('#tblHead').html(`<tr>${cols.map(c => `<th>${c}</th>`).join('')}</tr>`);
+        $('#tblBody').html(dbBase.map(r => `<tr>${cols.map(c => {
+            if(c === 'DECR_NomeArqPDF') {
+                const pdf = r[c] ? r[c].toUpperCase() : "";
+                const existe = listaArquivosCarregados.includes(pdf);
+                return `<td class="${!existe ? 'cell-error' : ''}">${existe ? '✅ ' : '❌ '}${r[c] || 'VAZIO'}</td>`;
+            }
+            if(c === 'DECR_VeicComunicacao' && (!r[c] || r[c].trim() === "")) {
+                return `<td class="cell-error">${iconeErro} Vazio</td>`;
+            }
+            return `<td>${r[c] || ''}</td>`;
+        }).join('')}</tr>`).join(''));
+
+        table = $('#tblDecretos').DataTable({ scrollX: true, scrollY: "450px", paging: false, dom: 'rt' });
+
+        if (dbErros.length > 0) {
+            $('#errorTable').show(); $('#btnExpErro').show(); $('#successMsg').hide();
+            $('#errorList').html(dbErros.map(e => `
+                <tr>
+                    <td class="text-info fw-bold">${e["Linha XML"]}</td>
+                    <td>${e.DECR_NUMERO}</td>
+                    <td>${e.DATA}</td>
+                    <td class="${e._ePDF ? 'cell-error' : ''}">${e["ARQUIVO PDF"]}</td>
+                    <td>${e.SUGESTÃO}</td>
+                </tr>`).join(''));
+        } else {
+            $('#errorTable').hide(); $('#btnExpErro').hide(); $('#successMsg').show();
+        }
+    }
+
+    window.addEventListener('message', function(event) {
+        if (event.data.type === 'APLIC_DATA_LOAD') {
+            const { xmls, pdfs, specificXml } = event.data;
+            if (pdfs) {
+                listaArquivosCarregados = [];
+                pdfs.forEach(p => {
+                    const nome = p.name.toUpperCase();
+                    // BLINDAGEM RECEPTOR: Ignora arquivos de Nota Fiscal
+                    if(nome.endsWith('.PDF') && !nome.startsWith('NTFSC_')) {
+                        listaArquivosCarregados.push(nome);
+                    }
+                });
+            }
+
+            let alvo = specificXml || (xmls ? xmls.find(x => x.content.includes('DECR_Numero')) : null);
+            if (alvo) processarXML(alvo.content, alvo.name);
+        }
+    });
+</script>
+</body>
+</html>

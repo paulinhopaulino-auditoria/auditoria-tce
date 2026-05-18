@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <title>TCE/MT - Solicitação v62.0</title>
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.datatables.net/1.13.7/js/jquery.dataTables.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.28/jspdf.plugin.autotable.min.js"></script>
+    <link rel="stylesheet" href="https://cdn.datatables.net/1.13.7/css/dataTables.bootstrap5.min.css">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    <style>
+        :root { --bg-dark: #121212; --card-dark: #1e1e1e; --primary-accent: #3498db; --text-main: #ffffff; --border: #333333; }
+        html, body { background-color: var(--bg-dark) !important; color: var(--text-main) !important; font-family: 'Segoe UI', sans-serif; padding: 5px; font-size: 11px; margin: 0; }
+        .table-container { background: var(--card-dark); padding: 10px; border-radius: 8px; margin: 5px; border: 1px solid var(--border); }
+        table.dataTable thead th { background-color: #2c2c2c !important; color: var(--primary-accent) !important; padding: 10px; }
+        table.dataTable tbody td { background-color: var(--card-dark) !important; color: #fff !important; border-bottom: 1px solid var(--border) !important; }
+        .search-input { background: #000 !important; color: #00d2ff !important; border: 1px solid #444 !important; font-size: 10px; padding: 2px 5px; width: 100%; }
+    </style>
+</head>
+<body>
+    <div class="table-container">
+        <table id="tblMain" class="table table-sm w-100">
+            <thead id="tblHead"></thead>
+            <tbody id="tblBody"></tbody>
+        </table>
+    </div>
+
+<script>
+    let dbBase = [], table = null, xmlFileName = "";
+
+    window.addEventListener('message', function(event) {
+        if (event.data.type === 'APLIC_DATA_LOAD') {
+            const { xmls, specificXml } = event.data;
+            let alvo = specificXml || (xmls ? xmls.find(x => x.content.includes('SOLIC_NumProcesso')) : null);
+            if (alvo) { xmlFileName = alvo.name; parseXML(alvo.content); }
+        }
+    });
+
+    window.onload = () => window.parent.postMessage({ type: 'DATA_REQUEST' }, '*');
+
+    function parseXML(xmlText) {
+        const rows = new DOMParser().parseFromString(xmlText, "text/xml").getElementsByTagName("ROW");
+        if(!rows.length) return;
+        let cols = Array.from(rows[0].attributes).map(a => a.name);
+        dbBase = Array.from(rows).map(r => {
+            let o = {};
+            for (let a of r.attributes) o[a.name] = a.value;
+            return o;
+        });
+        render(cols);
+    }
+
+    function render(cols) {
+        if (table) table.destroy();
+        $('#tblHead').html(`<tr>${cols.map(c => `<th>${c}</th>`).join('')}</tr>`);
+        $('#tblBody').html(dbBase.map(r => `<tr>${cols.map(c => `<td>${r[c]||''}</td>`).join('')}</tr>`).join(''));
+
+        table = $('#tblMain').DataTable({
+            scrollX: true, scrollY: "450px", paging: false, dom: 'rt',
+            initComplete: function () {
+                let api = this.api();
+                $('#tblHead tr').clone(true).appendTo('#tblHead');
+                $('#tblHead tr:eq(1) th').each(function (i) {
+                    $(this).html('<input type="text" class="search-input" placeholder="Buscar...">');
+                    $('input', this).on('keyup change', function () {
+                        if (api.column(i).search() !== this.value) api.column(i).search(this.value).draw();
+                    });
+                });
+            }
+        });
+    }
+</script>
+</body>
+</html>

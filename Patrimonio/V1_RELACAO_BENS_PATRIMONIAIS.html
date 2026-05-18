@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <title>TCE/MT - Auditoria Patrimonial v30.0</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.28/jspdf.plugin.autotable.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    
+    <style>
+        :root { --bg-dark: #000000; --card-dark: #111111; --primary-accent: #3498db; --text-main: #ffffff; --danger: #ff5252; --border: #333333; --success: #2ecc71; }
+        body { font-family: 'Segoe UI', Arial, sans-serif; background: var(--bg-dark); color: var(--text-main); padding: 5px; font-size: 12px; margin: 0; height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+        
+        .header-panel { background: var(--card-dark); padding: 10px; border-bottom: 1px solid var(--border); flex-shrink: 0; }
+        .controls { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; flex-wrap: wrap; }
+        .totals-panel { display: flex; gap: 8px; justify-content: space-around; }
+        .stat-card { background: #1a1a1a; padding: 6px 10px; border-radius: 4px; flex: 1; border-left: 3px solid var(--primary-accent); text-align: center; }
+        .stat-card div { font-size: 9px; color: #bbb; text-transform: uppercase; margin-bottom: 2px; font-weight: bold; }
+        .stat-card b { font-size: 13px; color: #ffffff; }
+
+        .main-content { flex-grow: 1; display: flex; flex-direction: column; overflow: hidden; gap: 5px; padding: 2px; }
+        .view-section { flex: 1; display: flex; flex-direction: column; background: var(--card-dark); border: 1px solid var(--border); border-radius: 4px; overflow: hidden; }
+        .view-header { background: #1a2a3a; padding: 5px 12px; font-weight: bold; display: flex; justify-content: space-between; align-items: center; font-size: 11px; }
+        
+        .error-circle { background: #fff; color: #e74c3c; border-radius: 50%; width: 20px; height: 20px; display: inline-flex; align-items: center; justify-content: center; font-weight: bold; margin: 0 5px; }
+
+        .table-container { flex-grow: 1; overflow: auto; background: #000; }
+        table { width: 100%; border-collapse: collapse; min-width: 1550px; table-layout: fixed; }
+        th { background: #1a1a1a; padding: 6px; text-align: left; position: sticky; top: 0; z-index: 10; border-bottom: 2px solid var(--primary-accent); cursor: pointer; color: #fff; }
+        
+        .col-filter { width: 92%; display: block; margin-top: 5px; background: #000; border: 1px solid #666; color: #fff; font-size: 10px; padding: 2px 4px; border-radius: 2px; }
+        
+        td { padding: 4px 8px; border-bottom: 1px solid #222; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: 'Consolas', monospace; color: #ffffff; font-size: 11px; }
+        tr:nth-child(even) { background: #0a0a0a; }
+        tr:hover { background: #222; }
+
+        button { cursor: pointer; background: var(--primary-accent); border: none; font-weight: bold; padding: 5px 10px; border-radius: 3px; color: white; font-size: 11px; }
+        .btn-green { background: var(--success) !important; }
+        .btn-clear { background: #444 !important; }
+        .tag-err { background: var(--danger); color: white; padding: 1px 4px; border-radius: 2px; font-size: 9px; font-weight: bold; }
+
+        #overlay { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.9); z-index: 9999; }
+        #modal { display: none; position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); background: #1a1a1a; padding: 20px; border-radius: 6px; z-index: 10000; width: 380px; border: 2px solid var(--primary-accent); }
+
+        /* Colunas Compactas */
+        .c-chk { width: 35px; } 
+        .c-lin { width: 60px; color: #3498db; font-weight: bold; }
+        .c-bem { width: 120px; }
+        .c-dat { width: 85px; }
+        .c-taq { width: 155px; }
+        .c-tbe { width: 95px; }
+        .c-des { width: 300px; }
+        .c-val { width: 105px; font-weight: bold; }
+    </style>
+</head>
+<body>
+
+    <div class="header-panel">
+        <div class="controls">
+            <strong style="color:var(--primary-accent); font-size: 14px;">AUDITORIA PATRIMONIAL</strong>
+            <input type="file" id="xmlInput" accept=".xml">
+            <button onclick="limparFiltros()" class="btn-clear">LIMPAR FILTROS</button>
+            <div style="border-left: 1px solid #444; height: 20px; margin: 0 10px;"></div>
+            <button onclick="abrirModal('xlsx', 'base')" class="btn-green">EXCEL BASE</button>
+            <button onclick="abrirModal('pdf', 'base')" class="btn-green">PDF BASE</button>
+        </div>
+        <div class="totals-panel">
+            <div class="stat-card"><div>Itens</div><b id="totBens">0</b></div>
+            <div class="stat-card"><div>Soma Aquisição</div><b id="totAq">R$ 0,00</b></div>
+            <div class="stat-card"><div>Soma Residual</div><b id="totRes">R$ 0,00</b></div>
+            <div class="stat-card"><div>Soma Líquido</div><b id="totLiq">R$ 0,00</b></div>
+            <div class="stat-card" style="border-left-color: var(--danger);"><div>Erros</div><b id="totErr" style="color:var(--danger)">0</b></div>
+        </div>
+    </div>
+
+    <div class="main-content">
+        <div class="view-section">
+            <div class="view-header"><span>TELA 01: BASE PRINCIPAL</span><span id="countBase">Aguardando arquivo...</span></div>
+            <div class="table-container">
+                <table>
+                    <thead>
+                        <tr>
+                            <th class="c-chk"><input type="checkbox" id="mB" onclick="toggleAll('base')"></th>
+                            <th class="c-lin" onclick="ord('xmlLinha')">LINHA <input type="text" class="col-filter" onkeyup="debouncedRender()"></th>
+                            <th class="c-bem" onclick="ord('RBP_Codigo')">BEM Nº <input type="text" class="col-filter" onkeyup="debouncedRender()"></th>
+                            <th class="c-dat" onclick="ord('RBP_DataAquisicao')">DATA <input type="text" class="col-filter" onkeyup="debouncedRender()"></th>
+                            <th class="c-taq" onclick="ord('labelTipoAq')">TIPO AQ. <input type="text" class="col-filter" onkeyup="debouncedRender()"></th>
+                            <th class="c-tbe" onclick="ord('labelTipoBem')">TIPO BEM <input type="text" class="col-filter" onkeyup="debouncedRender()"></th>
+                            <th class="c-des" onclick="ord('RBP_Descricao')">DESCRIÇÃO <input type="text" class="col-filter" onkeyup="debouncedRender()"></th>
+                            <th class="c-val" onclick="ord('vAq')">AQUISIÇÃO <input type="text" class="col-filter" onkeyup="debouncedRender()"></th>
+                            <th class="c-val" onclick="ord('vRes')">RESIDUAL <input type="text" class="col-filter" onkeyup="debouncedRender()"></th>
+                            <th class="c-val" onclick="ord('vLiq')">LÍQUIDO <input type="text" class="col-filter" onkeyup="debouncedRender()"></th>
+                        </tr>
+                    </thead>
+                    <tbody id="tbodyBase"></tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="view-section" style="border-top: 1px solid var(--danger);">
+            <div class="view-header" style="background: #3d1414;">
+                <span>RELATÓRIO DE INCONSISTÊNCIAS: <span class="error-circle" id="circleCount">0</span> ALERTAS</span>
+                <div style="display:flex; gap:8px;">
+                    <button onclick="abrirModal('xlsx', 'erro')" class="btn-green">EXCEL ERROS</button>
+                    <button onclick="abrirModal('pdf', 'erro')" class="btn-green">PDF ERROS</button>
+                </div>
+            </div>
+            <div class="table-container">
+                <table>
+                    <tbody id="tbodyErr"></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <div id="overlay" onclick="fecharModal()"></div>
+    <div id="modal">
+        <h3 style="margin-top:0; color:var(--primary-accent)">Configurações de Exportação</h3>
+        <div id="listaCols" style="display:grid; grid-template-columns: 1fr 1fr; gap:8px; margin-bottom:20px;"></div>
+        <div style="text-align:right">
+            <button onclick="fecharModal()" style="background:#555; margin-right:10px;">FECHAR</button>
+            <button onclick="processarExport()" class="btn-green">EXPORTAR COM R$</button>
+        </div>
+    </div>
+
+    <script>
+        let data = [], sort = { k: 'xmlLinha', a: true }, xmlN = 'auditoria', timer, exportConfig = {};
+
+        const colsRef = { xmlLinha:"Linha", RBP_Codigo:"Bem Nº", RBP_DataAquisicao:"Data", labelTipoAq:"Tipo Aq.", labelTipoBem:"Tipo Bem", RBP_Descricao:"Descrição", vAq:"Aquisição", vRes:"Residual", vLiq:"Líquido", auditMsg:"Inconsistência" };
+
+        // ==========================================
+        // MOTOR DE BUSCA (RECEPTOR DE MENSAGENS)
+        // ==========================================
+        window.addEventListener('message', function(event) {
+            if (event.data.type === 'APLIC_DATA_LOAD') {
+                const { xmls, specificXml } = event.data;
+                // Busca o XML de Bens Patrimoniais
+                let alvo = specificXml || (xmls ? xmls.find(x => x.content.includes('RBP_Descricao')) : null);
+                
+                if (alvo) {
+                    console.log("Carga automática: Auditoria Patrimonial");
+                    xmlN = alvo.name.replace(/\.[^/.]+$/, "");
+                    processarConteudoXML(alvo.content);
+                }
+            }
+        });
+
+        const mapAq = (t, v) => {
+            const m = {"1":"1-Compra","2":"2-Doação","3":"3-Fabric.Própria","4":"4-Incorp.","5":"5-Permuta","6":"6-Dação Pagto","7":"7-Dívida Pública","8":"8-Comodato"};
+            const i = {"1":"1-Compra","2":"2-Doação","3":"3-Construção","4":"4-Incorp.","5":"5-Permuta","6":"6-Dação Pagto","7":"7-Desmemb.","8":"8-Dívida Pública","9":"9-Comodato"};
+            return t === "1" ? (m[v] || v) : (i[v] || v);
+        };
+
+        const fmtBRL = (v) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+
+        document.getElementById('xmlInput').onchange = function(e) {
+            const file = e.target.files[0]; if (!file) return;
+            xmlN = file.name.replace(/\.[^/.]+$/, "");
+            const reader = new FileReader();
+            reader.onload = function(evt) {
+                processarConteudoXML(evt.target.result);
+            };
+            reader.readAsText(file);
+        };
+
+        function processarConteudoXML(xmlText) {
+            const rows = new DOMParser().parseFromString(xmlText, "text/xml").getElementsByTagName("ROW");
+            data = [];
+            for (let i = 0, len = rows.length; i < len; i++) {
+                const r = rows[i], item = { xmlLinha: i + 1 };
+                const attrs = r.attributes;
+                for (let j = 0; j < attrs.length; j++) item[attrs[j].name] = attrs[j].value;
+                
+                item.vAq = parseFloat(item.RBP_ValAquisicao) || 0;
+                item.vRes = parseFloat(item.RBP_ValResidual) || 0;
+                item.vLiq = parseFloat(item.RBP_ValLiquidoContabil) || 0;
+                item.labelTipoBem = item.RBP_TipoBemPatrimonial === "1" ? "1-Móveis" : "2-Imóveis";
+                item.labelTipoAq = mapAq(item.RBP_TipoBemPatrimonial, item.RBP_TipoAquisicao);
+                
+                item.errs = [];
+                if (item.vAq === 0) item.errs.push("VALOR ZERO");
+                if (item.vLiq === 0) item.errs.push("LÍQ. ZERO");
+                if (item.vAq < item.vRes) item.errs.push("AQ < RESID");
+                item.auditMsg = item.errs.join(" / ");
+                data.push(item);
+            }
+            render();
+        }
+
+        function debouncedRender() { clearTimeout(timer); timer = setTimeout(render, 200); }
+
+        function render() {
+            const filters = Array.from(document.querySelectorAll('.col-filter')).map(i => i.value.toLowerCase());
+            const tbB = document.getElementById('tbodyBase'), tbE = document.getElementById('tbodyErr');
+            
+            data.sort((a, b) => {
+                let vA = a[sort.k], vB = b[sort.k];
+                if (sort.k === 'RBP_DataAquisicao') {
+                    const pA = (vA||"").split('/'), pB = (vB||"").split('/');
+                    vA = +(pA[2]+pA[1]+pA[0]) || 0; vB = +(pB[2]+pB[1]+pB[0]) || 0;
+                } else if (typeof vA === 'number') { vA = vA; vB = vB; }
+                else { vA = String(vA).toLowerCase(); vB = String(vB).toLowerCase(); }
+                return vA < vB ? (sort.a ? -1 : 1) : (vA > vB ? (sort.a ? 1 : -1) : 0);
+            });
+
+            tbB.innerHTML = ''; tbE.innerHTML = '';
+            let sAq = 0, sRes = 0, sLiq = 0, cE = 0, cB = 0;
+            const fB = document.createDocumentFragment(), fE = document.createDocumentFragment();
+
+            data.forEach(i => {
+                const vals = [i.xmlLinha, i.RBP_Codigo, i.RBP_DataAquisicao, i.labelTipoAq, i.labelTipoBem, i.RBP_Descricao, i.vAq, i.vRes, i.vLiq];
+                if (!filters.every((f, idx) => !f || String(vals[idx]).toLowerCase().includes(f))) return;
+
+                sAq += i.vAq; sRes += i.vRes; sLiq += i.vLiq; cB++;
+                
+                const trB = document.createElement('tr');
+                trB.innerHTML = `
+                    <td class="c-chk"><input type="checkbox" class="chk-b" data-id="${i.xmlLinha}"></td>
+                    <td class="c-lin">${i.xmlLinha}</td>
+                    <td class="c-bem">${i.RBP_Codigo}</td>
+                    <td class="c-dat">${i.RBP_DataAquisicao}</td>
+                    <td class="c-taq">${i.labelTipoAq}</td>
+                    <td class="c-tbe">${i.labelTipoBem}</td>
+                    <td class="c-des" title="${i.RBP_Descricao}">${i.RBP_Descricao}</td>
+                    <td class="c-val">${fmtBRL(i.vAq)}</td>
+                    <td class="c-val">${fmtBRL(i.vRes)}</td>
+                    <td class="c-val">${fmtBRL(i.vLiq)}</td>`;
+                fB.appendChild(trB);
+
+                if (i.errs.length) {
+                    cE++;
+                    const trE = document.createElement('tr');
+                    trE.innerHTML = `
+                        <td class="c-chk"><input type="checkbox" class="chk-e" data-id="${i.xmlLinha}"></td>
+                        <td class="c-lin">${i.xmlLinha}</td>
+                        <td class="c-bem">${i.RBP_Codigo}</td>
+                        <td class="c-dat">${i.RBP_DataAquisicao}</td>
+                        <td class="c-des" title="${i.RBP_Descricao}">${i.RBP_Descricao}</td>
+                        <td class="c-val">${fmtBRL(i.vAq)}</td>
+                        <td>${i.errs.map(e => `<span class="tag-err">${e}</span>`).join('')}</td>`;
+                    fE.appendChild(trE);
+                }
+            });
+
+            tbB.appendChild(fB); tbE.appendChild(fE);
+            document.getElementById('totBens').innerText = cB;
+            document.getElementById('totAq').innerText = fmtBRL(sAq);
+            document.getElementById('totRes').innerText = fmtBRL(sRes);
+            document.getElementById('totLiq').innerText = fmtBRL(sLiq);
+            document.getElementById('totErr').innerText = cE;
+            document.getElementById('circleCount').innerText = cE;
+            document.getElementById('countBase').innerText = cB + " registros filtrados";
+        }
+
+        function ord(k) { sort.a = (sort.k === k) ? !sort.a : true; sort.k = k; render(); }
+        function limparFiltros() { document.querySelectorAll('.col-filter').forEach(i => i.value = ''); render(); }
+        function abrirModal(t, o) { 
+            exportConfig = { t, o }; document.getElementById('listaCols').innerHTML = '';
+            Object.keys(colsRef).forEach(k => document.getElementById('listaCols').innerHTML += `<label style="color:#fff; font-size:11px; margin-bottom:5px; display:block;"><input type="checkbox" class="c-opt" value="${k}" checked> ${colsRef[k]}</label>`);
+            document.getElementById('overlay').style.display = 'block'; document.getElementById('modal').style.display = 'block';
+        }
+        function fecharModal() { document.getElementById('overlay').style.display = 'none'; document.getElementById('modal').style.display = 'none'; }
+        
+        function processarExport() {
+            const cs = Array.from(document.querySelectorAll('.c-opt:checked')).map(c => c.value);
+            const ids = Array.from(document.querySelectorAll(exportConfig.o === 'base' ? '.chk-b:checked' : '.chk-e:checked')).map(c => c.dataset.id);
+            if (!ids.length) return alert("Selecione itens na tabela!");
+            
+            const filtrados = data.filter(d => ids.includes(d.xmlLinha.toString()));
+            const nome = (exportConfig.o === 'base' ? "Auditoria base " : "Relação de inconsistencias ") + xmlN;
+            
+            if (exportConfig.t === 'xlsx') {
+                const dadosFmt = filtrados.map(i => {
+                    let o = {};
+                    cs.forEach(c => {
+                        let val = i[c];
+                        if(['vAq','vRes','vLiq'].includes(c)) val = fmtBRL(val);
+                        o[colsRef[c]] = val;
+                    });
+                    return o;
+                });
+                const ws = XLSX.utils.json_to_sheet(dadosFmt);
+                const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Dados"); XLSX.writeFile(wb, nome + ".xlsx");
+            } else {
+                const { jsPDF } = window.jspdf; const doc = new jsPDF('l', 'mm', 'a4');
+                const corpo = filtrados.map(i => cs.map(c => {
+                    let val = i[c];
+                    if(['vAq','vRes','vLiq'].includes(c)) val = fmtBRL(val);
+                    return val;
+                }));
+                doc.autoTable({ head: [cs.map(c => colsRef[c])], body: corpo, theme: 'grid', styles: { fontSize: 7, fillColor: 255, textColor: 0 } });
+                doc.save(nome + ".pdf");
+            }
+            fecharModal();
+        }
+        function toggleAll(t) { const m = document.getElementById(t === 'base' ? 'mB' : 'mE')?.checked; document.querySelectorAll(t === 'base' ? '.chk-b' : '.chk-e').forEach(c => c.checked = m); }
+    </script>
+</body>
+</html>

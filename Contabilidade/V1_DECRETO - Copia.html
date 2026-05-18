@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <title>TCE/MT - Auditoria Legislativa (DECRETO) v73.0</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.28/jspdf.plugin.autotable.min.js"></script>
+    <link rel="stylesheet" href="https://cdn.datatables.net/1.13.7/css/dataTables.bootstrap5.min.css">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+
+    <style>
+        :root { 
+            --bg-dark: #0f0f0f; --card-dark: #1a1a1a; --primary-accent: #3498db; 
+            --text-main: #e0e0e0; --danger: #ff5252; --success: #198754; --border: #333333; 
+        }
+        body { font-family: 'Segoe UI', sans-serif; background: var(--bg-dark) !important; color: var(--text-main) !important; font-size: 11px; margin: 0; height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+        header { flex: 0 0 auto; padding: 5px 15px; border-bottom: 1px solid #333; }
+        .totals-panel { background: #222; padding: 5px; border-radius: 6px; display: flex; justify-content: space-around; margin: 5px 0; border-bottom: 2px solid var(--primary-accent); }
+        .filter-panel { background: var(--card-dark); padding: 8px; border-radius: 6px; margin-bottom: 5px; border: 1px solid var(--border); }
+        .main-content { flex: 1; overflow: hidden; display: flex; flex-direction: column; padding: 10px; }
+        .table-wrapper { flex: 1; overflow: auto; background: var(--card-dark); border-radius: 4px; border: 1px solid var(--border); }
+        
+        table.dataTable { font-size: 11px !important; margin: 0 !important; width: 100% !important; text-align: center !important; }
+        table.dataTable thead th { position: sticky; top: 0; z-index: 10; background-color: #252525 !important; color: var(--primary-accent) !important; border-bottom: 2px solid var(--border) !important; padding: 10px !important; }
+        
+        .modal-content { background-color: #141414 !important; color: #fff !important; border: 1px solid #444 !important; }
+        .modal-header { border-bottom: 1px solid #333 !important; padding: 10px 20px; }
+        .modal-title { color: #ff5252; font-weight: bold; font-size: 1.2rem; display: flex; align-items: center; gap: 10px; }
+        .btn-export-relatorio { background-color: #198754 !important; color: white !important; border: none !important; font-weight: bold; text-transform: uppercase; font-size: 10px; padding: 5px 15px; border-radius: 4px; }
+        
+        #errorTable { width: 100%; border-collapse: collapse; }
+        #errorTable thead th { background-color: #2c2c2c !important; color: #fff !important; border: 1px solid #3d3d3d !important; font-size: 11px; padding: 8px; text-align: left; }
+        #errorTable tbody td { border: 1px solid #222 !important; padding: 6px 8px; text-align: left; font-size: 11px; }
+        
+        .row-error { background-color: rgba(255, 82, 82, 0.08) !important; }
+        .text-linha-xml { color: #3498db; font-weight: bold; }
+        .text-arquivo-erro { color: #ff5252; font-weight: bold; }
+        
+        .badge-circle { background-color: #fff; color: #d32f2f; border-radius: 50%; width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; font-weight: bold; }
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-thumb { background: #444; border-radius: 4px; }
+    </style>
+</head>
+<body>
+
+    <header>
+        <div class="d-flex justify-content-between align-items-center mt-1">
+            <span class="fw-bold" style="color: var(--primary-accent)">TCE/MT - AUDITORIA DECRETO v73.0</span>
+            <div class="d-flex gap-2">
+                <input type="file" id="uploadFiles" accept=".xml,.pdf,.zip" multiple class="d-none" onchange="gerenciarArquivos(this)">
+                <button class="btn btn-primary btn-action" onclick="document.getElementById('uploadFiles').click()"><i class="bi bi-upload"></i> Importar XML/ZIP</button>
+                <button class="btn btn-danger btn-action" id="btnShowErrors" style="display:none;" onclick="abrirPopUpErros()">
+                    <i class="bi bi-exclamation-triangle"></i> Inconsistências <span class="badge-circle ms-1" id="countErrosBadge">0</span>
+                </button>
+                <button class="btn btn-success btn-action" id="btnExpBase" style="display:none;" onclick="abrirModalExport('BASE')"><i class="bi bi-file-earmark-excel"></i> Exportar Base</button>
+            </div>
+        </div>
+        <div class="totals-panel">
+            <div><small class="text-info">Registros no XML:</small> <span id="countReg">0</span></div>
+            <div><small class="text-info">PDFs Validados:</small> <span id="countPdfs">0</span></div>
+        </div>
+        <div class="filter-panel text-center">
+            <input type="text" id="fGeral" class="filter-input" placeholder="Pesquisar por Decreto, Lei ou Arquivo...">
+        </div>
+    </header>
+
+    <main class="main-content">
+        <div class="table-wrapper">
+            <table id="tblDecretos" class="table table-sm table-dark table-hover w-100">
+                <thead id="tblHead"></thead>
+                <tbody id="tblBody"></tbody>
+            </table>
+        </div>
+    </main>
+
+    <div class="modal fade" id="popUpErros" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-xl modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">
+                        <i class="bi bi-exclamation-octagon"></i> RELATÓRIO DE INCONSISTÊNCIAS - DECRETO
+                    </h5>
+                    <div class="ms-auto d-flex align-items-center gap-3">
+                        <button class="btn-export-relatorio" onclick="exportarErros('XLS')">EXPORTAR RELATÓRIO</button>
+                        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                </div>
+                <div class="modal-body p-0">
+                    <table id="errorTable">
+                        <thead>
+                            <tr>
+                                <th style="width: 60px;">Linha</th>
+                                <th style="width: 120px;">Nº Decreto</th>
+                                <th style="width: 120px;">Nº Lei</th>
+                                <th style="width: 250px;">Chave/Arquivo</th>
+                                <th>Sugestão de Correção</th>
+                            </tr>
+                        </thead>
+                        <tbody id="errorList"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+<script src="https://cdn.datatables.net/1.13.7/js/jquery.dataTables.min.js"></script>
+<script src="https://cdn.datatables.net/1.13.7/js/dataTables.bootstrap5.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+
+<script>
+    let dbBase = [], dbErros = [], table = null, listaArquivosCarregados = [], nomeXmlCarregado = "DECRETO";
+
+    // Validação estrita para DECR_YYYYMM_XXXXX.PDF
+    function validarFormatoPDF(nome) { return /^DECR_\d{6}_\d{5}\.PDF$/i.test(nome); }
+
+    function abrirPopUpErros() {
+        const modal = new bootstrap.Modal(document.getElementById('popUpErros'));
+        modal.show();
+    }
+
+    async function gerenciarArquivos(input) {
+        const arquivos = Array.from(input.files);
+        listaArquivosCarregados = arquivos.filter(f => validarFormatoPDF(f.name)).map(f => f.name.toUpperCase());
+        let xmlFile = arquivos.find(f => f.name.toLowerCase().endsWith('.xml'));
+        if (xmlFile) {
+            nomeXmlCarregado = xmlFile.name.split('.')[0].toUpperCase();
+            const reader = new FileReader();
+            reader.onload = e => processarXML(e.target.result);
+            reader.readAsText(xmlFile);
+        }
+    }
+
+    function processarXML(xmlText) {
+        const lines = xmlText.split('\n');
+        const rows = new DOMParser().parseFromString(xmlText, "text/xml").getElementsByTagName("ROW");
+        dbBase = []; dbErros = []; let nomesPdfsNoXml = [];
+        if(!rows.length) return;
+
+        const colNames = Array.from(rows[0].attributes).map(a => a.name);
+
+        for (let i = 0; i < rows.length; i++) {
+            let obj = {};
+            for (let a of rows[i].attributes) obj[a.name] = a.value;
+            
+            const xmlLineIndex = lines.findIndex(l => l.includes(`DECR_Numero="${obj.DECR_Numero}"`)) + 1 || (i + 1);
+            obj._linhaXML = xmlLineIndex;
+            dbBase.push(obj);
+
+            const pdf = (obj.DECR_NomeArqPDF || "").trim().toUpperCase();
+            if(pdf) nomesPdfsNoXml.push(pdf);
+
+            // Validação de PDF obrigatório e presença na pasta
+            if (!pdf || !listaArquivosCarregados.includes(pdf)) {
+                dbErros.push({
+                    linha: xmlLineIndex,
+                    decreto: obj.DECR_Numero,
+                    lei: obj.LEI_Numero,
+                    arquivo: pdf || "Vazio",
+                    sugestao: `Verificar o cadastro do Decreto nº ${obj.DECR_Numero} e anexar o respectivo arquivo em formato PDF.`
+                });
+            }
+        }
+
+        // Validação de arquivos extras para remoção
+        listaArquivosCarregados.forEach(f => {
+            if (!nomesPdfsNoXml.includes(f)) {
+                dbErros.push({
+                    linha: "N/A",
+                    decreto: "Extra",
+                    lei: "-",
+                    arquivo: f,
+                    sugestao: "REMOVER: Este arquivo PDF não possui registro correspondente no XML DECRETO."
+                });
+            }
+        });
+
+        atualizarUI(colNames);
+    }
+
+    function atualizarUI(cols) {
+        if (table) table.destroy();
+        $('#countReg').text(dbBase.length);
+        $('#countPdfs').text(listaArquivosCarregados.length);
+        $('#btnExpBase').show();
+        
+        $('#tblHead').html(`<tr>${cols.map(c => `<th>${c}</th>`).join('')}</tr>`);
+        $('#tblBody').html(dbBase.map(r => `<tr>${cols.map(c => {
+            const erro = c === 'DECR_NomeArqPDF' && (!r[c] || !listaArquivosCarregados.includes(r[c].toUpperCase()));
+            return `<td class="${erro ? 'cell-error' : ''}">${r[c] || ''}</td>`;
+        }).join('')}</tr>`).join(''));
+        
+        table = $('#tblDecretos').DataTable({ scrollX: true, paging: false, info: false, dom: 'rt' });
+        $('#countErrosBadge').text(dbErros.length);
+        $('#btnShowErrors').toggle(dbErros.length > 0);
+        
+        $('#errorList').html(dbErros.map(e => `
+            <tr class="row-error">
+                <td class="text-linha-xml">${e.linha}</td>
+                <td>${e.decreto}</td>
+                <td>${e.lei}</td>
+                <td class="text-arquivo-erro">${e.arquivo}</td>
+                <td>${e.sugestao}</td>
+            </tr>`).join(''));
+    }
+
+    function exportarErros(tipo) {
+        const titulo = `Relatorio_Inconsistencias_${nomeXmlCarregado}`;
+        const ws = XLSX.utils.json_to_sheet(dbErros.map(e => ({
+            Linha: e.linha,
+            Decreto: e.decreto,
+            Lei: e.lei,
+            Arquivo: e.arquivo,
+            Sugestao: e.sugestao
+        })));
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, "Erros");
+        XLSX.writeFile(wb, `${titulo}.xlsx`);
+    }
+
+    $('#fGeral').on('keyup', function() { table.search(this.value).draw(); });
+
+    window.addEventListener('message', function(event) {
+        if (event.data.type === 'APLIC_DATA_LOAD') {
+            const { xmls, pdfs } = event.data;
+            listaArquivosCarregados = pdfs.filter(p => p.name && validarFormatoPDF(p.name)).map(p => p.name.toUpperCase());
+            const xmlAlvo = xmls.find(x => x.content.includes('DECR_Numero')) || xmls[0];
+            if (xmlAlvo) {
+                nomeXmlCarregado = xmlAlvo.name ? xmlAlvo.name.split('.')[0].toUpperCase() : "DECRETO";
+                processarXML(xmlAlvo.content);
+            }
+        }
+    });
+
+    window.onload = () => { window.parent.postMessage({ type: 'MODULE_READY', module: 'DECRETO' }, '*'); };
+</script>
+</body>
+</html>

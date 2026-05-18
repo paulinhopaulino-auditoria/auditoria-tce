@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <title>TCE/MT - Auditoria Legislativa (LEI) v73.0</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.28/jspdf.plugin.autotable.min.js"></script>
+    <link rel="stylesheet" href="https://cdn.datatables.net/1.13.7/css/dataTables.bootstrap5.min.css">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+
+    <style>
+        :root { 
+            --bg-dark: #0f0f0f; --card-dark: #1a1a1a; --primary-accent: #3498db; 
+            --text-main: #e0e0e0; --danger: #ff5252; --success: #2ecc71; --border: #333333; 
+        }
+        body { font-family: 'Segoe UI', sans-serif; background: var(--bg-dark) !important; color: var(--text-main) !important; font-size: 11px; margin: 0; height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+        header { flex: 0 0 auto; padding: 5px 15px; border-bottom: 1px solid #333; }
+        .totals-panel { background: #222; padding: 5px; border-radius: 6px; display: flex; justify-content: space-around; margin: 5px 0; border-bottom: 2px solid var(--primary-accent); }
+        .filter-panel { background: var(--card-dark); padding: 8px; border-radius: 6px; margin-bottom: 5px; border: 1px solid var(--border); }
+        .main-content { flex: 1; overflow: hidden; display: flex; flex-direction: column; padding: 10px; }
+        .table-wrapper { flex: 1; overflow: auto; background: var(--card-dark); border-radius: 4px; border: 1px solid var(--border); }
+        
+        /* Centralização total */
+        table.dataTable { font-size: 11px !important; margin: 0 !important; width: 100% !important; text-align: center !important; }
+        table.dataTable thead th { position: sticky; top: 0; z-index: 10; background-color: #252525 !important; color: var(--primary-accent) !important; border-bottom: 2px solid var(--border) !important; padding: 10px !important; text-align: center !important; }
+        table.dataTable tbody td { vertical-align: middle !important; text-align: center !important; }
+        
+        .filter-input { width: 250px; background: #121212; border: 1px solid #444; color: white; font-size: 11px; padding: 4px 8px; border-radius: 4px; }
+        .btn-action { font-size: 10px; font-weight: bold; padding: 5px 12px; text-transform: uppercase; }
+        .modal-xl { max-width: 95% !important; }
+        .modal-content { background-color: #141414 !important; color: #fff !important; border: 1px solid #444 !important; }
+        .cell-error { background-color: rgba(255, 82, 82, 0.15) !important; color: #ff5252 !important; font-weight: bold; }
+        .badge-circle { background-color: #fff; color: #d32f2f; border-radius: 50%; width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; font-weight: bold; }
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-thumb { background: #444; border-radius: 4px; }
+    </style>
+</head>
+<body>
+
+    <header>
+        <div class="d-flex justify-content-between align-items-center mt-1">
+            <span class="fw-bold" style="color: var(--primary-accent)">TCE/MT - AUDITORIA LEI v73.0</span>
+            <div class="d-flex gap-2">
+                <input type="file" id="uploadFiles" accept=".xml,.pdf,.zip" multiple class="d-none" onchange="gerenciarArquivos(this)">
+                <button class="btn btn-primary btn-action" onclick="document.getElementById('uploadFiles').click()"><i class="bi bi-upload"></i> Importar XML/ZIP</button>
+                
+                <button class="btn btn-danger btn-action" id="btnShowErrors" style="display:none;" onclick="abrirPopUpErros()">
+                    <i class="bi bi-exclamation-triangle"></i> Inconsistências <span class="badge-circle ms-1" id="countErrosBadge">0</span>
+                </button>
+                
+                <button class="btn btn-success btn-action" id="btnExpBase" style="display:none;" onclick="abrirModalExport('BASE')"><i class="bi bi-file-earmark-excel"></i> Exportar Base</button>
+            </div>
+        </div>
+        <div class="totals-panel">
+            <div><small class="text-info">Registros no XML:</small> <span id="countReg">0</span></div>
+            <div><small class="text-info">PDFs Validados:</small> <span id="countPdfs">0</span></div>
+        </div>
+        <div class="filter-panel text-center">
+            <input type="text" id="fGeral" class="filter-input" placeholder="Pesquisa rápida em todos os campos...">
+        </div>
+    </header>
+
+    <main class="main-content">
+        <div class="table-wrapper">
+            <table id="tblLeis" class="table table-sm table-dark table-hover w-100">
+                <thead id="tblHead"></thead>
+                <tbody id="tblBody"></tbody>
+            </table>
+        </div>
+    </main>
+
+    <div class="modal fade" id="popUpErros" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-xl modal-dialog-centered">
+            <div class="modal-content shadow-lg">
+                <div class="modal-header border-secondary">
+                    <h5 class="modal-title text-danger"><i class="bi bi-shield-exclamation"></i> RELATÓRIO DE INCONSISTÊNCIAS E REMOÇÃO</h5>
+                    <div class="ms-auto d-flex gap-2">
+                        <button class="btn btn-success btn-sm" onclick="exportarErros('XLS')">EXCEL</button>
+                        <button class="btn btn-danger btn-sm" onclick="exportarErros('PDF')">PDF</button>
+                        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                </div>
+                <div class="modal-body p-0">
+                    <table class="table table-sm table-dark table-hover mb-0 text-center">
+                        <thead class="bg-secondary">
+                            <tr><th>Tipo de Erro</th><th>Identificador (Lei)</th><th>Arquivo PDF</th><th>Sugestão de Ação</th></tr>
+                        </thead>
+                        <tbody id="errorList"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+<script src="https://cdn.datatables.net/1.13.7/js/jquery.dataTables.min.js"></script>
+<script src="https://cdn.datatables.net/1.13.7/js/dataTables.bootstrap5.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+
+<script>
+    let dbBase = [], dbErros = [], table = null, listaArquivosCarregados = [];
+
+    function validarFormatoPDF(nome) { return /^LEI_\d{6}_\d{5}\.PDF$/i.test(nome); }
+
+    function abrirPopUpErros() {
+        const modalEl = document.getElementById('popUpErros');
+        const modal = new bootstrap.Modal(modalEl);
+        modal.show();
+    }
+
+    async function gerenciarArquivos(input) {
+        const arquivos = Array.from(input.files);
+        listaArquivosCarregados = arquivos.filter(f => validarFormatoPDF(f.name)).map(f => f.name.toUpperCase());
+        let xmlFile = arquivos.find(f => f.name.toLowerCase().endsWith('.xml'));
+        if (xmlFile) {
+            const reader = new FileReader();
+            reader.onload = e => processarXML(e.target.result);
+            reader.readAsText(xmlFile);
+        }
+    }
+
+    function processarXML(xmlText) {
+        const rows = new DOMParser().parseFromString(xmlText, "text/xml").getElementsByTagName("ROW");
+        dbBase = []; dbErros = []; let nomesPdfsNoXml = [];
+        if(!rows.length) return;
+
+        const colNames = Array.from(rows[0].attributes).map(a => a.name);
+
+        for (let i = 0; i < rows.length; i++) {
+            let obj = {};
+            for (let a of rows[i].attributes) obj[a.name] = a.value;
+            dbBase.push(obj);
+            const pdf = (obj.LEI_NomeArqPDF || "").trim().toUpperCase();
+            if(pdf) {
+                nomesPdfsNoXml.push(pdf);
+                if (!listaArquivosCarregados.includes(pdf)) {
+                    dbErros.push({ TIPO: "FALTA PDF", ID: obj.LEI_Numero, ARQUIVO: pdf, ACAO: "Arquivo citado no XML não encontrado na pasta." });
+                }
+            }
+        }
+
+        listaArquivosCarregados.forEach(f => {
+            if (!nomesPdfsNoXml.includes(f)) {
+                dbErros.push({ TIPO: "REMOVER", ID: "N/A", ARQUIVO: f, ACAO: "PDF na formatação correta, mas sem registro no XML. Sugere-se remoção." });
+            }
+        });
+
+        atualizarUI(colNames);
+    }
+
+    function atualizarUI(cols) {
+        if (table) table.destroy();
+        $('#countReg').text(dbBase.length);
+        $('#countPdfs').text(listaArquivosCarregados.length);
+        $('#btnExpBase').show();
+        
+        $('#tblHead').html(`<tr>${cols.map(c => `<th>${c}</th>`).join('')}</tr>`);
+        $('#tblBody').html(dbBase.map(r => `<tr>${cols.map(c => {
+            const erro = c === 'LEI_NomeArqPDF' && r[c] && !listaArquivosCarregados.includes(r[c].toUpperCase());
+            return `<td class="${erro ? 'cell-error' : ''}">${r[c] || ''}</td>`;
+        }).join('')}</tr>`).join(''));
+        
+        table = $('#tblLeis').DataTable({ 
+            scrollX: true, 
+            paging: false, 
+            info: false, 
+            dom: 'rt',
+            language: { emptyTable: "Nenhum dado disponível" }
+        });
+
+        $('#countErrosBadge').text(dbErros.length);
+        $('#btnShowErrors').toggle(dbErros.length > 0);
+        $('#errorList').html(dbErros.map(e => `
+            <tr class="${e.TIPO === 'REMOVER' ? 'table-warning text-dark' : ''}">
+                <td>${e.TIPO}</td><td>${e.ID}</td><td>${e.ARQUIVO}</td><td class="text-danger fw-bold">${e.ACAO}</td>
+            </tr>`).join(''));
+    }
+
+    function exportarErros(tipo) {
+        if (dbErros.length === 0) return;
+        if (tipo === 'XLS') {
+            const ws = XLSX.utils.json_to_sheet(dbErros);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, "Inconsistencias");
+            XLSX.writeFile(wb, "Relatorio_Inconsistencias_LEI.xlsx");
+        } else {
+            const { jsPDF } = window.jspdf;
+            const doc = new jsPDF('l', 'mm', 'a4');
+            doc.text("Relatório de Inconsistências - Módulo LEI", 14, 15);
+            const body = dbErros.map(e => [e.TIPO, e.ID, e.ARQUIVO, e.ACAO]);
+            doc.autoTable({
+                head: [['Tipo', 'Identificador', 'Arquivo PDF', 'Sugestão']],
+                body: body,
+                startY: 20,
+                theme: 'grid'
+            });
+            doc.save("Inconsistencias_LEI.pdf");
+        }
+    }
+
+    $('#fGeral').on('keyup', function() { table.search(this.value).draw(); });
+
+    // RECEPTOR DASHBOARD
+    window.addEventListener('message', function(event) {
+        if (event.data.type === 'APLIC_DATA_LOAD') {
+            const { xmls, pdfs } = event.data;
+            listaArquivosCarregados = pdfs.filter(p => p.name && validarFormatoPDF(p.name)).map(p => p.name.toUpperCase());
+            const xmlLei = xmls.find(x => x.content.includes('LEI_Numero')) || xmls[0];
+            if (xmlLei) processarXML(xmlLei.content);
+        }
+    });
+
+    window.onload = () => { window.parent.postMessage({ type: 'MODULE_READY', module: 'LEI' }, '*'); };
+</script>
+</body>
+</html>

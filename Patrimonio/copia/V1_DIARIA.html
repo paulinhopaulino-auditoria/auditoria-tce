@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <title>TCE/MT - Auditoria de Diárias v62.0</title>
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.28/jspdf.plugin.autotable.min.js"></script>
+    <link rel="stylesheet" href="https://cdn.datatables.net/1.13.7/css/dataTables.bootstrap5.min.css">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    <style>
+        :root { --bg-dark: #121212; --card-dark: #1e1e1e; --primary-accent: #3498db; --text-main: #ffffff; --danger: #ff5252; --border: #333333; }
+        
+        html, body { background-color: var(--bg-dark) !important; color: var(--text-main) !important; font-family: 'Segoe UI', sans-serif; padding: 5px; font-size: 11px; margin: 0; }
+        
+        .totals-panel { background: #252525; padding: 15px; border-radius: 8px; display: flex; justify-content: space-around; align-items: center; margin: 5px 10px; border-bottom: 3px solid var(--primary-accent); }
+        .table-container { background: var(--card-dark) !important; padding: 10px; border-radius: 8px; margin: 5px 10px; border: 1px solid var(--border); }
+        
+        table.dataTable { background-color: var(--card-dark) !important; color: var(--text-main) !important; border: 1px solid var(--border) !important; }
+        table.dataTable thead th { background-color: #2c2c2c !important; color: var(--primary-accent) !important; text-align: center; border-bottom: 2px solid var(--border) !important; padding: 12px 15px !important; }
+        
+        /* Ajuste de respiro e centralização solicitado */
+        table.dataTable tbody td { 
+            background-color: var(--card-dark) !important; 
+            color: var(--text-main) !important; 
+            border-bottom: 1px solid var(--border) !important; 
+            vertical-align: middle; 
+            padding: 8px 15px !important; /* Mais respiro lateral */
+            white-space: nowrap; 
+        }
+
+        .mlic-centralizado { text-align: center !important; font-weight: bold; min-width: 80px; }
+        .val-financeiro { color: #ff5252 !important; font-weight: bold; text-align: right !important; min-width: 100px; padding-right: 20px !important; }
+        
+        .badge-error-circle { 
+            background-color: #ffffff !important; 
+            color: #ff0000 !important; 
+            border-radius: 50%; 
+            width: 32px; height: 32px; 
+            display: inline-flex; align-items: center; justify-content: center; 
+            font-weight: bold; font-size: 15px; margin-right: 12px;
+            box-shadow: 0 0 10px rgba(0,0,0,0.5);
+        }
+
+        .obj-truncado { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; text-overflow: ellipsis; min-width: 300px; line-height: 1.2; color: #ccc; white-space: normal; }
+        .col-sugestao { font-size: 12px !important; color: #dddddd !important; padding-left: 20px !important; }
+
+        .error-section { background: #1a1a1a; margin: 10px; border-radius: 8px; border-left: 5px solid var(--danger); overflow: hidden; border: 1px solid #333; }
+        .incon-header { padding: 15px; border-bottom: 1px solid #333; display: flex; align-items: center; background: #222; }
+        .modal-content { background-color: #1e1e1e !important; color: white !important; border: 1px solid #444; }
+    </style>
+</head>
+<body>
+    <div class="d-flex justify-content-between align-items-center px-3 mt-2">
+        <span class="fw-bold" style="color: var(--primary-accent)">TCE/MT - AUDITORIA DE DIÁRIAS v62.0</span>
+        <div class="d-flex gap-2">
+            <input type="file" id="uploadXML" accept=".xml" class="d-none" onchange="lerArquivoLocal(this)">
+            <button class="btn btn-primary btn-sm" onclick="document.getElementById('uploadXML').click()"><i class="bi bi-file-earmark-code"></i> Carregar XML</button>
+            <button class="btn btn-success btn-sm" id="btnExpPrincipal" style="display:none;" onclick="abrirModalExport('BASE')"><i class="bi bi-download"></i> Exportar</button>
+        </div>
+    </div>
+
+    <div class="totals-panel shadow-sm">
+        <div class="text-center w-100 border-end border-secondary">
+            <small class="text-info">Total de Diárias</small><br><span id="countNotas" class="fs-5 text-white">0</span>
+        </div>
+        <div class="text-center w-100 border-end border-secondary">
+            <small class="text-info">Valor Total (R$)</small><br><span id="totalValor" class="fs-5 text-danger fw-bold">R$ 0,00</span>
+        </div>
+        <div class="text-center w-100">
+            <small class="text-info">Inconsistências</small><br><span id="countTop" class="fs-5 text-white">0</span>
+        </div>
+    </div>
+
+    <div class="table-container shadow-sm">
+        <table id="tblNotas" class="table table-sm w-100">
+            <thead id="tblHead"></thead>
+            <tbody id="tblBody"></tbody>
+        </table>
+    </div>
+
+    <div class="error-section shadow-sm">
+        <div class="incon-header d-flex justify-content-between align-items-center">
+            <div class="d-flex align-items-center">
+                <div id="circleCount" class="badge-error-circle">0</div>
+                <span id="textIncon" class="fw-bold" style="color: #fff; font-size: 13px;">Foram identificadas (0) inconsistências.</span>
+            </div>
+            <button class="btn btn-success btn-sm" id="btnExpIncon" style="display:none;" onclick="abrirModalExport('ERRO')"><i class="bi bi-download"></i> Exportar Alertas</button>
+        </div>
+        <div class="p-2">
+            <table class="table table-dark table-sm mb-0" id="errorTable" style="display:none; background-color: transparent !important;">
+                <thead>
+                    <tr style="color: var(--primary-accent);">
+                        <th>Processo</th><th>Beneficiado</th><th>Alerta</th><th>Sugestão</th>
+                    </tr>
+                </thead>
+                <tbody id="errorList"></tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="modal fade" id="modalExport" tabindex="-1"><div class="modal-dialog modal-dialog-centered"><div class="modal-content"><div class="modal-header border-bottom border-secondary"><h6>Configurar Exportação</h6><button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button></div><div class="modal-body"><div id="columnList" class="row row-cols-2"></div></div><div class="modal-footer border-top border-secondary"><button class="btn btn-success btn-sm" onclick="processarExportacao('XLS')">Excel</button><button class="btn btn-danger btn-sm" onclick="processarExportacao('PDF')">PDF</button></div></div></div></div>
+
+<script>
+    let dbBase = [], dbErros = [], table = null, xmlFileName = "";
+
+    function limparZeros(str) {
+        if (!str) return "S/N";
+        return str.replace(/^0+/, '');
+    }
+
+    function lerArquivoLocal(input) {
+        const file = input.files[0];
+        if (file) {
+            xmlFileName = file.name;
+            const reader = new FileReader();
+            reader.onload = e => parseXML(e.target.result);
+            reader.readAsText(file);
+        }
+    }
+
+    function parseXML(xmlText) {
+        const rows = new DOMParser().parseFromString(xmlText, "text/xml").getElementsByTagName("ROW");
+        dbBase = []; dbErros = []; let soma = 0;
+        if(!rows.length) return;
+        
+        let allCols = Array.from(rows[0].attributes).map(a => a.name);
+        let filtered = allCols.filter(c => c !== 'EMP_Numero' && c !== 'DIAR_Objetivo');
+        let cols = [...filtered];
+        cols.splice(3, 0, 'EMP_Numero'); 
+        cols.push('DIAR_Objetivo');
+
+        for (let i = 0; i < rows.length; i++) {
+            let obj = {};
+            for (let a of rows[i].attributes) obj[a.name] = a.value;
+            dbBase.push(obj);
+            soma += parseFloat(obj.DIAR_Valor || 0);
+
+            const procLimpo = limparZeros(obj.SOLIC_NumProcesso);
+            const beneLimpo = limparZeros(obj.DIAR_IdentificBeneficiado);
+
+            if (parseFloat(obj.DIAR_Valor || 0) <= 0) {
+                dbErros.push({
+                    "PROCESSO": obj.SOLIC_NumProcesso,
+                    "BENEFICIADO": obj.DIAR_IdentificBeneficiado,
+                    "ALERTA": "Valor Zerado",
+                    "SUGESTAO": `Não foi encontrado valor de diária para o beneficiado nº ${beneLimpo} no processo nº ${procLimpo}.`
+                });
+            }
+        }
+        render(cols, soma);
+    }
+
+    function render(cols, soma) {
+        if (table) table.destroy();
+        $('#countNotas').text(dbBase.length);
+        $('#totalValor').text(parseFloat(soma).toLocaleString('pt-br', { style: 'currency', currency: 'BRL' }));
+        $('#countTop, #circleCount').text(dbErros.length);
+        $('#textIncon').text(`Foram identificadas (${dbErros.length}) inconsistências.`);
+        $('#btnExpPrincipal, #btnExpIncon').show();
+
+        $('#tblHead').html(`<tr>${cols.map(c => `<th>${c}</th>`).join('')}</tr>`);
+        $('#tblBody').html(dbBase.map(r => `
+            <tr>${cols.map(c => {
+                let val = r[c] || '';
+                let classe = (c.includes('Numero') || c.includes('Identific') || c.includes('Processo') || c.includes('Codigo')) ? 'mlic-centralizado' : '';
+                if (c === 'DIAR_Objetivo') val = `<div class="obj-truncado" title="${val}">${val}</div>`;
+                else if (c.includes('Valor')) { 
+                    val = parseFloat(val).toLocaleString('pt-br', { minimumFractionDigits: 2 }); 
+                    classe = 'val-financeiro'; 
+                }
+                return `<td class="${classe}">${val}</td>`;
+            }).join('')}</tr>
+        `).join(''));
+
+        table = $('#tblNotas').DataTable({ 
+            scrollX: true, 
+            scrollY: "450px", 
+            paging: false, 
+            dom: 'rt',
+            autoWidth: false
+        });
+
+        if(dbErros.length > 0) {
+            $('#errorTable').show();
+            $('#errorList').html(dbErros.map(e => `
+                <tr style="background-color: transparent !important;">
+                    <td class="text-info mlic-centralizado">${e.PROCESSO}</td>
+                    <td class="mlic-centralizado">${e.BENEFICIADO}</td>
+                    <td class="text-danger">${e.ALERTA}</td>
+                    <td class="col-sugestao">${e.SUGESTAO}</td>
+                </tr>
+            `).join(''));
+        }
+    }
+
+    function abrirModalExport(mode) {
+        window.currentMode = mode;
+        const ref = mode === 'BASE' ? dbBase[0] : dbErros[0];
+        $('#columnList').html(Object.keys(ref).map(c => `
+            <div class="col py-1"><div class="form-check">
+                <input class="form-check-input" type="checkbox" value="${c}" id="chk_${c}" checked>
+                <label class="form-check-label small" for="chk_${c}">${c}</label>
+            </div></div>`).join(''));
+        new bootstrap.Modal('#modalExport').show();
+    }
+
+    function processarExportacao(tipo) {
+        const colsS = Array.from(document.querySelectorAll('#columnList input:checked')).map(cb => cb.value);
+        const dataOrigem = window.currentMode === 'BASE' ? dbBase : dbErros;
+        const prefixo = window.currentMode === 'BASE' ? 'Auditoria_' : 'Relacao_Inconsistencias_';
+        const formatado = dataOrigem.map(item => { let n = {}; colsS.forEach(c => n[c] = item[c]); return n; });
+
+        if (tipo === 'XLS') {
+            const ws = XLSX.utils.json_to_sheet(formatado);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, "Dados");
+            XLSX.writeFile(wb, `${prefixo}${xmlFileName.replace('.xml','')}.xlsx`);
+        } else {
+            const { jsPDF } = window.jspdf;
+            const doc = new jsPDF('l', 'mm', 'a3');
+            doc.text(`${prefixo.replace(/_/g,' ')} ${xmlFileName}`, 14, 15);
+            doc.autoTable({ head: [colsS], body: formatado.map(o => colsS.map(c => o[c])), startY: 20 });
+            doc.save(`${prefixo}${xmlFileName.replace('.xml','')}.pdf`);
+        }
+    }
+</script>
+<script src="https://cdn.datatables.net/1.13.7/js/jquery.dataTables.min.js"></script>
+<script src="https://cdn.datatables.net/1.13.7/js/dataTables.bootstrap5.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>
